@@ -333,8 +333,34 @@ function calendarView() {
     } else selected = shiftDay(selected, 7 * direction);
     render();
   };
-  toolbar.append(button('Zurück', () => navigate(-1)), button('Heute', () => { selected = today; render(); }),
-    button('Weiter', () => navigate(1)), button(monthView ? 'Woche' : 'Monat', () => { monthView = !monthView; render(); }));
+  toolbar.classList.add('calendar-toolbar');
+  const navigation = element('div', 'toolbar calendar-navigation');
+  navigation.setAttribute('role', 'group');
+  navigation.setAttribute('aria-label', 'Zeitraum wechseln');
+  const controls = [
+    ['previous', 'Zurück', '←', () => navigate(-1)],
+    ['today', 'Heute', '', () => { selected = today; render(); }],
+    ['next', 'Weiter', '→', () => navigate(1)],
+  ];
+  for (const [id, label, icon, action] of controls) {
+    const control = button('', () => { action(); $('#calendar-' + id).focus(); }, id === 'today' ? 'primary' : '');
+    control.id = 'calendar-' + id;
+    const caption = element('span', '', label);
+    if (icon) {
+      const arrow = element('span', 'calendar-arrow', icon);
+      arrow.setAttribute('aria-hidden', 'true');
+      if (id === 'previous') control.append(arrow, caption);
+      else control.append(caption, arrow);
+    } else control.append(caption);
+    navigation.append(control);
+  }
+  const viewSwitch = button(monthView ? 'Woche anzeigen' : 'Monat anzeigen', () => {
+    monthView = !monthView;
+    render();
+    $('#calendar-view-switch').focus();
+  }, 'calendar-view-switch');
+  viewSwitch.id = 'calendar-view-switch';
+  toolbar.append(navigation, viewSwitch);
   const legend = element('div', 'legend');
   const vacationLabel = element('label', 'calendar-toggle');
   const vacationToggle = element('input');

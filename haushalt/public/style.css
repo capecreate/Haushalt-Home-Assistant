@@ -158,3 +158,9 @@ nav { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 .legend { align-items: center; }
 label.calendar-toggle { display: inline-flex; align-items: center; gap: .3rem; min-height: 2rem; cursor: pointer; }
 .calendar-toggle input { width: 1.15rem; height: 1.15rem; accent-color: var(--accent); }
+
+.calendar-toolbar { width: 100%; justify-content: space-between; align-items: center; gap: .55rem 1rem; }
+.calendar-navigation { gap: .3rem; }
+.calendar-navigation button { display: inline-flex; align-items: center; justify-content: center; gap: .3rem; }
+.calendar-arrow { color: var(--accent); font-size: 1.15em; font-weight: 700; }
+.calendar-view-switch { color: var(--accent); border-style: dashed; font-weight: 650; }
