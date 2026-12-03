@@ -18,6 +18,7 @@ const seed = {
 };
 let data = seed;
 let revision = 0;
+let csrfToken;
 let saving = false;
 
 let view = 'today';
@@ -36,6 +37,10 @@ let undoAction;
 let noticeTimer;
 const editor = $('#editor');
 const form = $('#edit-form');
+
+function newId() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
+}
 
 function element(tag, className, value) {
   const node = document.createElement(tag);
@@ -75,7 +80,7 @@ $('#undo').addEventListener('click', () => undoAction?.());
 async function writeState(next) {
   const response = await fetch('api/state', {
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...(csrfToken && { 'X-Haushalt-CSRF': csrfToken }) },
     body: JSON.stringify({ revision, data: next }),
   });
   if (response.status === 409) return false;
@@ -110,6 +115,7 @@ async function initialize() {
   if (current) {
     ({ revision, data } = current);
     if (current.profile) {
+      csrfToken = current.csrfToken;
       Object.assign(people, current.profileLabels);
       const profile = $('#profile');
       profile.value = current.profile;
@@ -197,7 +203,7 @@ form.addEventListener('submit', async event => {
     $('#edit-error').textContent = title ? 'Das Serienende muss am Startdatum oder danach liegen.' : 'Bitte gib einen Titel ein.';
     return;
   }
-  let entry = { ...item, id: item?.id ?? crypto.randomUUID(), title };
+  let entry = { ...item, id: item?.id ?? newId(), title };
   if (kind === 'calendar') {
     Object.assign(entry, { date: values.date, time: values.time, person: values.person, repeat: values.repeat, until: values.repeat ? values.until : '' });
     entry = setReminder(entry, $('#profile').value, values.reminder);
@@ -392,7 +398,7 @@ function listView(kind) {
       event.preventDefault();
       const title = input.value.trim();
       if (!title) { announce('Bitte gib einen Artikelnamen ein.'); return; }
-      if (await save(kind, [...data[kind], { id: crypto.randomUUID(), title }])) {
+      if (await save(kind, [...data[kind], { id: newId(), title }])) {
         render();
         $('.quick input').focus();
         announce('Artikel hinzugefügt.');

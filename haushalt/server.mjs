@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { mkdir, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -13,6 +14,7 @@ const databasePath = process.env.HAUSHALT_DB_PATH;
 if (!databasePath) await mkdir(directory, { recursive: true });
 const store = createStore(databasePath ?? fileURLToPath(new URL('household.sqlite', directory)));
 if (ingress && !store.read()) store.write(0, normalizeHousehold({ calendar: [], tasks: [], shopping: [] }));
+const csrfTokens = ingress ? { andi: randomBytes(32).toString('hex'), elli: randomBytes(32).toString('hex') } : {};
 const profileLabels = { andi: options.andi_label || 'Person 1', elli: options.elli_label || 'Person 2' };
 const origin = 'http://127.0.0.1:4322';
 const assets = new Map([
@@ -71,7 +73,7 @@ function responseState(current, profile) {
   if (!current) return null;
   const data = normalizeHousehold(current.data);
   return profile
-    ? { revision: current.revision, data: isolateReminders(data, profile), profile, profileLabels }
+    ? { revision: current.revision, data: isolateReminders(data, profile), profile, profileLabels, csrfToken: csrfTokens[profile] }
     : { revision: current.revision, data };
 }
 
@@ -82,7 +84,7 @@ async function serveState(request, response, profile) {
   }
   if (request.method !== 'PUT') return json(response, 405, null);
   const sameOrigin = ingress
-    ? request.headers['sec-fetch-site'] === 'same-origin' && /^https?:\/\//.test(request.headers.origin ?? '')
+    ? request.headers['x-haushalt-csrf'] === csrfTokens[profile]
     : request.headers.origin === origin;
   if (!sameOrigin || request.headers['content-type'] !== 'application/json') {
     return json(response, 403, null);
