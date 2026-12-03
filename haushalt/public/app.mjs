@@ -1,5 +1,5 @@
 import { publicDatesOn } from './public-dates.mjs';
-import { dateKey, shiftDay, occursOn, setReminder, normalizeHousehold, euroCents, fixedCostTotals } from './model.mjs';
+import { dateKey, shiftDay, occursOn, setReminder, normalizeHousehold, euroCents, fixedCostTotals, taskTitles } from './model.mjs';
 
 const $ = selector => document.querySelector(selector);
 const today = dateKey(new Date());
@@ -143,6 +143,12 @@ function openEditor(kind, item) {
   $('#edit-error').textContent = '';
   const isEvent = kind === 'calendar';
   const isTask = kind === 'tasks';
+  const batch = isTask && !item;
+  $('#title-field').hidden = batch;
+  form.elements.title.disabled = batch;
+  $('#task-titles-field').hidden = !batch;
+  form.elements.taskTitles.disabled = !batch;
+  form.elements.taskTitles.required = batch;
   const isDish = kind === 'dishes';
   const isList = kind === 'taskLists';
   const isCost = kind === 'costs';
@@ -178,7 +184,7 @@ function openEditor(kind, item) {
   $('#remove').hidden = !item || isList;
   $('#remove').textContent = item?.repeat ? 'Serie löschen' : 'Löschen';
   editor.showModal();
-  form.elements.title.focus();
+  (batch ? form.elements.taskTitles : form.elements.title).focus();
 }
 
 form.elements.repeat.addEventListener('change', () => { $('#until-field').hidden = !form.elements.repeat.value; });
@@ -199,7 +205,14 @@ form.addEventListener('submit', async event => {
   event.preventDefault();
   const values = Object.fromEntries(new FormData(form));
   const { kind, item } = editing;
-  const title = values.title.trim();
+  const batch = kind === 'tasks' && !item;
+  const titles = batch ? taskTitles(values.taskTitles) : [values.title.trim()];
+  if (batch && (!titles.length || titles.some(title => title.length > 160))) {
+    $('#edit-error').textContent = 'Gib mindestens eine Aufgabe ein. Jede Zeile darf bis zu 160 Zeichen haben.';
+    form.elements.taskTitles.focus();
+    return;
+  }
+  const [title] = titles;
   if (!title || (kind === 'calendar' && values.repeat && values.until && values.until < values.date)) {
     $('#edit-error').textContent = title ? 'Das Serienende muss am Startdatum oder danach liegen.' : 'Bitte gib einen Titel ein.';
     return;
@@ -223,17 +236,19 @@ form.addEventListener('submit', async event => {
     Object.assign(entry, { amountCents, frequency: values.frequency, person: values.person });
   }
   if (kind === 'dishes') entry.notes = values.notes.trim();
-  const entries = item ? data[kind].map(old => old.id === item.id ? entry : old) : [...data[kind], entry];
+  const added = batch ? titles.map(taskTitle => ({ ...entry, id: newId(), title: taskTitle })) : [entry];
+  const entries = item ? data[kind].map(old => old.id === item.id ? entry : old) : [...data[kind], ...added];
   if (!await save(kind, entries)) {
     $('#edit-error').textContent = $('#status').textContent || 'Speichern ist gerade nicht möglich. Deine Eingaben sind noch da.';
     return;
   }
   if (kind === 'calendar' && !item) selected = entry.date;
   if (kind === 'taskLists') selectedList = entry.id;
+  if (batch) selectedList = entry.listId;
   editor.close();
   render();
   $('#heading').focus();
-  announce('Gespeichert.');
+  announce(batch && added.length > 1 ? added.length + ' Aufgaben hinzugefügt.' : 'Gespeichert.');
 });
 
 function card(title) {
@@ -420,17 +435,23 @@ function listView(kind) {
     panel.append(quick);
   } else {
     const toolbar = element('div', 'toolbar');
-    const picker = element('label', 'list-picker', 'Aufgabenliste');
-    const select = element('select');
-    select.append(...data.taskLists.map(list => new Option(list.title + ' (' + data.tasks.filter(task => task.listId === list.id && !task.done).length + ' offen)', list.id)));
-    select.value = activeList.id;
-    select.addEventListener('change', () => {
-      selectedList = select.value;
-      render();
-      $('.list-picker select').focus();
-    });
-    picker.append(select);
-    toolbar.append(picker, button('Neue Liste', () => openEditor('taskLists')), button('Liste umbenennen', () => openEditor('taskLists', activeList)));
+    const picker = element('div', 'toolbar task-lists');
+    picker.setAttribute('role', 'group');
+    picker.setAttribute('aria-label', 'Aufgabenlisten');
+    for (const list of data.taskLists) {
+      const current = list.id === activeList.id;
+      const count = data.tasks.filter(task => task.listId === list.id && !task.done).length;
+      const option = button(list.title + ' (' + count + ')', () => {
+        selectedList = list.id;
+        render();
+        $('.task-lists [aria-pressed=true]').focus();
+      }, 'task-list-option');
+      option.setAttribute('aria-label', list.title + ', ' + count + ' offen');
+      option.setAttribute('aria-pressed', String(current));
+      picker.append(option);
+    }
+    panel.append(picker);
+    toolbar.append(button('Neue Liste', () => openEditor('taskLists')), button('Liste umbenennen', () => openEditor('taskLists', activeList)));
     panel.append(toolbar);
     const taskActions = element('div', 'toolbar');
     const filter = button('Meine Aufgaben', () => { taskFilter = !taskFilter; render(); $('.task-filter').focus(); }, 'task-filter');

@@ -57,3 +57,7 @@ export function fixedCostTotals(costs) {
   }
   return totals;
 }
+
+export function taskTitles(text) {
+  return text.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+}
