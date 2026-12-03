@@ -1,8 +1,9 @@
 import { publicDatesOn } from './public-dates.mjs';
-import { dateKey, shiftDay, occursOn, setReminder, normalizeHousehold, euroCents, fixedCostTotals, taskTitles } from './model.mjs';
+import { dateKey, shiftDay, occursOn, setReminder, normalizeHousehold, euroCents, fixedCostTotals, batchTitles } from './model.mjs';
 
 const $ = selector => document.querySelector(selector);
 const today = dateKey(new Date());
+const batchLabels = { tasks: 'Aufgaben', dishes: 'Gerichte', shopping: 'Artikel' };
 const labels = { today: 'Heute', calendar: 'Kalender', tasks: 'Aufgaben', shopping: 'Einkauf', dishes: 'Gerichte', costs: 'Fixkosten' };
 const people = { andi: 'Person 1', elli: 'Person 2', shared: 'Gemeinsam' };
 const publicLabels = { holiday: 'Feiertag AT', vacation: 'Schulferien OÖ' };
@@ -143,12 +144,13 @@ function openEditor(kind, item) {
   $('#edit-error').textContent = '';
   const isEvent = kind === 'calendar';
   const isTask = kind === 'tasks';
-  const batch = isTask && !item;
+  const batch = !item && Object.hasOwn(batchLabels, kind);
   $('#title-field').hidden = batch;
   form.elements.title.disabled = batch;
-  $('#task-titles-field').hidden = !batch;
-  form.elements.taskTitles.disabled = !batch;
-  form.elements.taskTitles.required = batch;
+  $('#batch-titles-field').hidden = !batch;
+  form.elements.batchTitles.disabled = !batch;
+  form.elements.batchTitles.required = batch;
+  $('#batch-titles-label').textContent = batch ? batchLabels[kind] + ' (ein Eintrag pro Zeile)' : '';
   const isDish = kind === 'dishes';
   const isList = kind === 'taskLists';
   const isCost = kind === 'costs';
@@ -184,7 +186,7 @@ function openEditor(kind, item) {
   $('#remove').hidden = !item || isList;
   $('#remove').textContent = item?.repeat ? 'Serie löschen' : 'Löschen';
   editor.showModal();
-  (batch ? form.elements.taskTitles : form.elements.title).focus();
+  (batch ? form.elements.batchTitles : form.elements.title).focus();
 }
 
 form.elements.repeat.addEventListener('change', () => { $('#until-field').hidden = !form.elements.repeat.value; });
@@ -205,11 +207,11 @@ form.addEventListener('submit', async event => {
   event.preventDefault();
   const values = Object.fromEntries(new FormData(form));
   const { kind, item } = editing;
-  const batch = kind === 'tasks' && !item;
-  const titles = batch ? taskTitles(values.taskTitles) : [values.title.trim()];
+  const batch = !item && Object.hasOwn(batchLabels, kind);
+  const titles = batch ? batchTitles(values.batchTitles) : [values.title.trim()];
   if (batch && (!titles.length || titles.some(title => title.length > 160))) {
-    $('#edit-error').textContent = 'Gib mindestens eine Aufgabe ein. Jede Zeile darf bis zu 160 Zeichen haben.';
-    form.elements.taskTitles.focus();
+    $('#edit-error').textContent = 'Gib mindestens einen Eintrag ein. Jede Zeile darf bis zu 160 Zeichen haben.';
+    form.elements.batchTitles.focus();
     return;
   }
   const [title] = titles;
@@ -244,11 +246,11 @@ form.addEventListener('submit', async event => {
   }
   if (kind === 'calendar' && !item) selected = entry.date;
   if (kind === 'taskLists') selectedList = entry.id;
-  if (batch) selectedList = entry.listId;
+  if (batch && kind === 'tasks') selectedList = entry.listId;
   editor.close();
   render();
   $('#heading').focus();
-  announce(batch && added.length > 1 ? added.length + ' Aufgaben hinzugefügt.' : 'Gespeichert.');
+  announce(batch && added.length > 1 ? added.length + ' ' + batchLabels[kind] + ' hinzugefügt.' : 'Gespeichert.');
 });
 
 function card(title) {
@@ -432,7 +434,7 @@ function listView(kind) {
         announce('Artikel hinzugefügt.');
       }
     });
-    panel.append(quick);
+    panel.append(quick, button('Mehrere Artikel hinzufügen', () => openEditor('shopping')));
   } else {
     const toolbar = element('div', 'toolbar');
     const picker = element('div', 'toolbar task-lists');
