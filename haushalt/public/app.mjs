@@ -31,7 +31,8 @@ const euros = cents => currency.format(cents / 100);
 let selectedList;
 const compactCalendar = matchMedia('(max-width: 699px)');
 compactCalendar.addEventListener('change', () => { if (view === 'calendar' && revision) render(); });
-let monthView = false;
+let monthView = true;
+let showSchoolVacations = false;
 let editing;
 let undoAction;
 let noticeTimer;
@@ -287,7 +288,8 @@ function itemRow(kind, item) {
 
 const householdEventsOn = day => data.calendar.filter(item => occursOn(item, day))
   .sort((a, b) => (a.time || '').localeCompare(b.time || ''));
-const eventsOn = day => [...publicDatesOn(day), ...householdEventsOn(day)];
+const visiblePublicDatesOn = day => publicDatesOn(day).filter(entry => showSchoolVacations || entry.category !== 'vacation');
+const eventsOn = day => [...visiblePublicDatesOn(day), ...householdEventsOn(day)];
 
 function list(section, kind, entries, empty) {
   if (!entries.length) section.append(element('p', 'empty', empty));
@@ -317,16 +319,30 @@ function calendarView() {
   toolbar.append(button('Zurück', () => navigate(-1)), button('Heute', () => { selected = today; render(); }),
     button('Weiter', () => navigate(1)), button(monthView ? 'Woche' : 'Monat', () => { monthView = !monthView; render(); }));
   const legend = element('div', 'legend');
-  for (const [category, label] of Object.entries(publicLabels)) legend.append(element('span', 'badge ' + category, label));
+  const vacationLabel = element('label', 'calendar-toggle');
+  const vacationToggle = element('input');
+  vacationToggle.type = 'checkbox';
+  vacationToggle.id = 'school-vacations';
+  vacationToggle.checked = showSchoolVacations;
+  vacationToggle.addEventListener('change', () => {
+    showSchoolVacations = vacationToggle.checked;
+    render();
+    $('#school-vacations').focus();
+  });
+  vacationLabel.append(vacationToggle, element('span', 'badge vacation', publicLabels.vacation));
+  legend.append(element('span', 'badge holiday', publicLabels.holiday), vacationLabel);
   panel.append(toolbar, legend);
   const grid = element('div', 'calendar-grid ' + (monthView ? 'month' : 'week'));
   for (let index = 0; index < (monthView ? 42 : 7); index++) {
     const day = shiftDay(base, index - weekday);
     const entries = eventsOn(day);
-    const cell = button('', () => { selected = day; render(); $('.selected-day')?.focus(); }, 'day');
+    const cell = button('', () => {
+      selected = day;
+      render();
+      $('#add-calendar-event').focus();
+    }, 'day');
     cell.setAttribute('aria-label', format(day, { dateStyle: 'full' }) + ', ' + entries.length + ' Termine');
     cell.setAttribute('aria-pressed', String(day === selected));
-    if (day === selected) cell.classList.add('selected-day');
     if (day === today) cell.setAttribute('aria-current', 'date');
     if (entries.length) cell.setAttribute('aria-description', entries.map(entry => (publicLabels[entry.category] ?? people[entry.person]) + ' – ' + entry.title).join(', '));
     cell.append(element('span', 'day-label', format(day, monthView ? { day: 'numeric' } : { weekday: 'short', day: 'numeric' })));
@@ -339,7 +355,9 @@ function calendarView() {
   }
   panel.append(grid);
   const agenda = card(format(selected, { dateStyle: 'full' }));
-  agenda.append(button('Termin hinzufügen', () => openEditor('calendar'), 'primary'));
+  const addEvent = button('Termin hinzufügen', () => openEditor('calendar'), 'primary');
+  addEvent.id = 'add-calendar-event';
+  agenda.append(addEvent);
   list(agenda, 'calendar', eventsOn(selected), 'Keine Termine an diesem Tag.');
   if (compact && !monthView) {
     for (let offset = 1; offset <= 6; offset++) {
@@ -363,7 +381,7 @@ function todayView() {
   if (nextDay && nextDay !== today) {
     agenda.append(element('p', 'empty', 'Heute keine Termine. Als Nächstes: ' + format(nextDay, { dateStyle: 'full' })));
   }
-  const entries = [...publicDatesOn(today), ...(nextDay ? householdEventsOn(nextDay) : [])];
+  const entries = [...visiblePublicDatesOn(today), ...(nextDay ? householdEventsOn(nextDay) : [])];
   list(agenda, 'calendar', entries, 'Keine Termine in den nächsten 31 Tagen.');
   agenda.append(button('Termin hinzufügen', () => { selected = today; openEditor('calendar'); }, 'primary'));
   const tasks = card('Fällige Aufgaben');

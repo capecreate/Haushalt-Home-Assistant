@@ -152,3 +152,7 @@ nav { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 .cost-amount { margin-left: auto; font-variant-numeric: tabular-nums; }
 .dish-search { width: min(100%, 24rem); }
 @media (min-width: 700px) { .cost-summary { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+
+.legend { align-items: center; }
+label.calendar-toggle { display: inline-flex; align-items: center; gap: .3rem; min-height: 2rem; cursor: pointer; }
+.calendar-toggle input { width: 1.15rem; height: 1.15rem; accent-color: var(--accent); }
