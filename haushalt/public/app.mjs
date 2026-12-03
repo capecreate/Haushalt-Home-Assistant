@@ -315,7 +315,7 @@ function calendarView() {
     render();
   };
   toolbar.append(button('Zurück', () => navigate(-1)), button('Heute', () => { selected = today; render(); }),
-    button('Weiter', () => navigate(1)), button(monthView ? (compact ? 'Agenda' : 'Woche') : 'Monat', () => { monthView = !monthView; render(); }));
+    button('Weiter', () => navigate(1)), button(monthView ? 'Woche' : 'Monat', () => { monthView = !monthView; render(); }));
   const legend = element('div', 'legend');
   for (const [category, label] of Object.entries(publicLabels)) legend.append(element('span', 'badge ' + category, label));
   panel.append(toolbar, legend);
@@ -330,16 +330,11 @@ function calendarView() {
     if (day === today) cell.setAttribute('aria-current', 'date');
     if (entries.length) cell.setAttribute('aria-description', entries.map(entry => (publicLabels[entry.category] ?? people[entry.person]) + ' – ' + entry.title).join(', '));
     cell.append(element('span', 'day-label', format(day, monthView ? { day: 'numeric' } : { weekday: 'short', day: 'numeric' })));
-    const personal = entries.filter(entry => !entry.category);
-    const visible = monthView ? 1 : 3;
-    for (const entry of [...entries.filter(entry => entry.category), ...personal.slice(0, visible)]) {
-      const category = entry.category ?? entry.person;
-      const marker = { holiday: 'F', vacation: 'S', andi: 'A', elli: 'E', shared: 'G' }[category];
-      const chip = element('span', 'event-chip ' + category);
-      chip.append(element('span', 'chip-marker', marker), element('span', 'chip-title', entry.title));
+    for (const entry of entries) {
+      const chip = element('span', 'event-chip ' + (entry.category ?? entry.person), entry.title);
+      chip.title = entry.title;
       cell.append(chip);
     }
-    if (personal.length > visible) cell.append(element('span', 'more', '+' + (personal.length - visible)));
     grid.append(cell);
   }
   panel.append(grid);
