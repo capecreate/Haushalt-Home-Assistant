@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Haushalt</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.mjs"></script>
+</head>
+<body>
+  <a class="skip" href="#content">Zum Inhalt</a>
+  <aside class="sidebar">
+    <div class="brand"><span aria-hidden="true">⌂</span> Haushalt</div>
+    <nav aria-label="Bereiche">
+      <button data-view="today"><span aria-hidden="true">◉</span>Heute</button>
+      <button data-view="calendar"><span aria-hidden="true">▦</span>Kalender</button>
+      <button data-view="tasks"><span aria-hidden="true">☑</span>Aufgaben</button>
+      <button data-view="shopping"><span aria-hidden="true">≡</span>Einkauf</button>
+      <button data-view="dishes"><span aria-hidden="true">♨</span>Gerichte</button>
+      <button data-view="costs"><span aria-hidden="true">€</span>Fixkosten</button>
+    </nav>
+  </aside>
+  <main id="content">
+    <header>
+      <div><p id="subtitle"></p><h1 tabindex="-1" id="heading">Heute</h1></div>
+      <label class="profile"><span class="sr-only">Lokales Profil</span><select id="profile"><option value="andi">Person 1</option><option value="elli">Person 2</option></select></label>
+    </header>
+    <div id="view"></div>
+  </main>
+  <div class="notice" hidden><span role="status" id="status"></span><button hidden id="undo">Rückgängig</button></div>
+  <dialog id="editor" aria-labelledby="editor-heading">
+    <form id="edit-form">
+      <h2 id="editor-heading"></h2>
+      <label>Titel <input name="title" maxlength="160" required></label>
+      <label id="date-field"><span id="date-label">Datum</span><input name="date" type="date"></label>
+      <label id="time-field">Uhrzeit <input name="time" type="time"></label>
+      <label id="person-field">Person <select name="person"><option value="shared">Gemeinsam</option><option value="andi">Person 1</option><option value="elli">Person 2</option></select></label>
+      <label id="list-field">Aufgabenliste <select name="listId"></select></label>
+      <label id="amount-field">Betrag je Zahlung (€) <input name="amount" inputmode="decimal" maxlength="10" placeholder="z. B. 19,90"></label>
+      <label id="frequency-field">Zahlungsrhythmus <select name="frequency"><option value="monthly">Monatlich</option><option value="quarterly">Vierteljährlich</option><option value="annual">Jährlich</option></select></label>
+      <label id="notes-field">Notizen und Zubereitung <textarea name="notes" rows="4" maxlength="6000"></textarea></label>
+      <details id="repeat-options"><summary>Wiederholung</summary>
+      <label id="repeat-field">Wiederholung <select name="repeat"><option value="">Einmalig</option><option value="daily">Täglich</option><option value="weekly">Wöchentlich</option><option value="monthly">Monatlich</option><option value="yearly">Jährlich</option></select></label>
+      <label id="until-field">Serienende <input name="until" type="date"></label>
+      </details>
+      <details id="reminder-options"><summary>Mich erinnern</summary>
+      <label id="reminder-field">Meine Erinnerung <select name="reminder"><option value="">Aus</option><option value="15">15 Minuten vorher</option><option value="30">30 Minuten vorher</option><option value="60">Eine Stunde vorher</option><option value="1440">Einen Tag vorher</option></select></label>
+      <label id="task-reminder-field">Meine Erinnerung <input name="taskReminder" type="datetime-local"></label>
+      </details>
+      <p class="form-error" id="edit-error" role="alert"></p>
+      <div class="actions"><button type="button" class="danger" id="remove" hidden>Löschen</button><button type="button" id="cancel">Abbrechen</button><button class="primary">Speichern</button></div>
+    </form>
+  </dialog>
+</body>
+</html>
