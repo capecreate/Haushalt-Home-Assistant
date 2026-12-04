@@ -20,6 +20,7 @@ const seed = {
 let data = seed;
 let revision = 0;
 let csrfToken;
+let pushEnabled = false;
 let saving = false;
 
 let view = 'today';
@@ -177,6 +178,7 @@ async function initialize() {
     ({ revision, data } = current);
     if (current.profile) {
       csrfToken = current.csrfToken;
+      pushEnabled = current.pushEnabled;
       Object.assign(people, current.profileLabels);
       const profile = $('#profile');
       profile.value = current.profile;
@@ -658,6 +660,27 @@ function todayView() {
   shopping.append(element('p', 'empty', count + (count === 1 ? ' offener Artikel' : ' offene Artikel')),
     button('Einkaufsliste öffnen', () => changeView('shopping')));
   wrapper.append(agenda, tasks, shopping);
+  if (pushEnabled) {
+    const notifications = card('Handy-Push');
+    const status = element('p', 'time');
+    status.setAttribute('role', 'status');
+    const test = button('Test-Push an mein iPhone', async () => {
+      test.disabled = true;
+      status.textContent = 'Testnachricht wird gesendet …';
+      try {
+        const response = await fetch('api/push-test', { method: 'POST', headers: { 'X-Haushalt-CSRF': csrfToken } });
+        status.textContent = response.ok ? 'Home Assistant hat den Test angenommen. Prüfe dein iPhone.'
+          : response.status === 429 ? 'Bitte warte kurz, bevor du erneut testest.'
+          : 'Home Assistant hat den Test nicht bestätigt.';
+      } catch {
+        status.textContent = 'Der Test konnte nicht gesendet werden.';
+      } finally {
+        test.disabled = false;
+      }
+    });
+    notifications.append(test, status);
+    wrapper.append(notifications);
+  }
   return wrapper;
 }
 

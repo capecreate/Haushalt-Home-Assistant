@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { mkdir, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import { dispatchReminders, reminderTargets, sendPush } from './push-reminders.mjs';
 import { createStore } from './store.mjs';
 import { refreshSchoolHolidays } from './school-holidays.mjs';
 import { normalizeHousehold, paymentsPerYear, validAttachments, maxAttachmentBytes, maxAttachments } from './public/model.mjs';
@@ -32,6 +33,27 @@ if (ingress) {
   const checkSchoolHolidays = () => refreshSchoolHolidays(store).catch(() => console.warn('School holiday cache could not be updated'));
   void checkSchoolHolidays();
   setInterval(checkSchoolHolidays, 24 * 60 * 60 * 1000).unref();
+}
+
+const pushTargets = reminderTargets(options);
+let dispatchRunning = false;
+if (ingress && Object.keys(pushTargets).length) {
+  async function checkReminders() {
+    if (dispatchRunning) return;
+    dispatchRunning = true;
+    try {
+      await dispatchReminders(store, pushTargets);
+    } catch {
+      console.warn('Household reminder check failed');
+    } finally {
+      dispatchRunning = false;
+    }
+  }
+  const prunePush = () => store.prunePushClaims(Date.now() - 30 * 24 * 60 * 60 * 1000);
+  prunePush();
+  setInterval(prunePush, 24 * 60 * 60 * 1000).unref();
+  void checkReminders();
+  setInterval(checkReminders, 30_000).unref();
 }
 
 const assets = new Map([
@@ -110,7 +132,7 @@ function responseState(current, profile) {
   if (!current) return null;
   const data = normalizeHousehold(current.data);
   return profile
-    ? { revision: current.revision, data: isolateReminders(data, profile), profile, profileLabels, csrfToken: csrfTokens[profile] }
+    ? { revision: current.revision, data: isolateReminders(data, profile), profile, profileLabels, pushEnabled: Boolean(pushTargets[profile]), csrfToken: csrfTokens[profile] }
     : { revision: current.revision, data };
 }
 
@@ -191,6 +213,20 @@ createServer(async (request, response) => {
     }
     if (path === '/api/school-holidays' && request.method === 'GET') {
       json(response, 200, Object.values(store.readSchoolHolidays().years).flat());
+      return;
+    }
+    if (path === '/api/push-test' && request.method === 'POST') {
+      if (!profile || !canWrite(request, profile) || !pushTargets[profile]) {
+        json(response, 403, null);
+        return;
+      }
+      const now = Date.now();
+      if (!store.claimPush('test:' + profile + ':' + Math.floor(now / 60_000), now)) {
+        json(response, 429, null);
+        return;
+      }
+      const accepted = await sendPush(pushTargets[profile], 'Push-Test');
+      json(response, accepted ? 200 : 502, null);
       return;
     }
     const attachmentPath = /^\/api\/attachments(?:\/([a-f0-9]{64}))?$/.exec(path);

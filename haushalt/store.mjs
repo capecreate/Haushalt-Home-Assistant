@@ -6,6 +6,9 @@ export function createStore(path) {
   database.exec('CREATE TABLE IF NOT EXISTS household (id INTEGER PRIMARY KEY, revision INTEGER NOT NULL, data TEXT NOT NULL)');
   database.exec('CREATE TABLE IF NOT EXISTS attachments (id TEXT PRIMARY KEY, content BLOB NOT NULL)');
   database.exec('CREATE TABLE IF NOT EXISTS school_holidays (id INTEGER PRIMARY KEY, cache TEXT NOT NULL)');
+  database.exec('CREATE TABLE IF NOT EXISTS push_claims (key TEXT PRIMARY KEY, claimed_at INTEGER NOT NULL)');
+  const claimPush = database.prepare('INSERT OR IGNORE INTO push_claims VALUES (?, ?)');
+  const prunePush = database.prepare('DELETE FROM push_claims WHERE claimed_at < ?');
   const readHolidays = database.prepare('SELECT cache FROM school_holidays WHERE id = 1');
   const saveHolidays = database.prepare('INSERT OR REPLACE INTO school_holidays VALUES (1, ?)');
   const addAttachment = database.prepare('INSERT OR IGNORE INTO attachments VALUES (?, ?)');
@@ -16,6 +19,12 @@ export function createStore(path) {
   const replace = database.prepare('UPDATE household SET revision = revision + 1, data = ? WHERE id = 1 AND revision = ?');
 
   return {
+    claimPush(key, now) {
+      return Boolean(claimPush.run(key, now).changes);
+    },
+    prunePushClaims(before) {
+      prunePush.run(before);
+    },
     readSchoolHolidays() {
       const row = readHolidays.get();
       return row ? JSON.parse(row.cache) : { years: {} };
