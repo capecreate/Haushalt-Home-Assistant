@@ -10,6 +10,7 @@ export function shiftDay(day, count) {
 }
 
 export function occursOn(event, day) {
+  if (event.excludedDates?.includes(day)) return false;
   if (day < event.date || (event.until && day > event.until)) return false;
   if (day === event.date) return true;
   switch (event.repeat) {
@@ -60,4 +61,40 @@ export function fixedCostTotals(costs) {
 
 export function batchTitles(text) {
   return text.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+}
+
+export const maxAttachmentBytes = 20_000_000;
+export const maxAttachments = 2;
+
+export function validAttachments(files, limit = maxAttachments) {
+  return Array.isArray(files) && files.length <= limit && files.every(file =>
+    file && typeof file.name === 'string' && file.name.trim() && file.name.length <= 255
+      && !/[\x00-\x1f\\/]/.test(file.name)
+      && typeof file.id === 'string' && /^[a-f0-9]{64}$/.test(file.id));
+}
+
+export function mergeIndependentEntries(before, pending, latest, overwrite = false) {
+  const previous = new Map(before.map(entry => [entry.id, entry]));
+  const desired = new Map(pending.map(entry => [entry.id, entry]));
+  const current = new Map(latest.map(entry => [entry.id, entry]));
+  const same = (left, right) => JSON.stringify(left) === JSON.stringify(right);
+
+  for (const id of new Set([...previous.keys(), ...desired.keys()])) {
+    if (same(previous.get(id), desired.get(id))) continue;
+    if (!overwrite && !same(previous.get(id), current.get(id))) return null;
+    if (desired.has(id)) current.set(id, desired.get(id));
+    else current.delete(id);
+  }
+  return [...current.values()];
+}
+
+export function changeSeriesOccurrence(calendar, seriesId, day, replacement) {
+  const series = calendar.find(entry => entry.id === seriesId);
+  if (!series?.repeat || !occursOn(series, day)) return null;
+  const updated = calendar.map(entry => entry.id === seriesId
+    ? { ...entry, excludedDates: [...(entry.excludedDates ?? []), day] }
+    : entry);
+  if (!replacement) return updated;
+  const { excludedDates, ...single } = replacement;
+  return [...updated, { ...single, repeat: '', until: '', seriesId }];
 }

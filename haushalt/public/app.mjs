@@ -1,5 +1,5 @@
 import { publicDatesOn } from './public-dates.mjs';
-import { dateKey, shiftDay, occursOn, setReminder, normalizeHousehold, euroCents, fixedCostTotals, batchTitles } from './model.mjs';
+import { dateKey, shiftDay, occursOn, setReminder, normalizeHousehold, euroCents, fixedCostTotals, batchTitles, maxAttachmentBytes, maxAttachments, validAttachments, mergeIndependentEntries, changeSeriesOccurrence } from './model.mjs';
 
 const $ = selector => document.querySelector(selector);
 const today = dateKey(new Date());
@@ -30,6 +30,39 @@ const frequencyLabels = { monthly: 'monatlich', quarterly: 'vierteljährlich', a
 const currency = new Intl.NumberFormat('de-AT', { style: 'currency', currency: 'EUR' });
 const euros = cents => currency.format(cents / 100);
 let selectedList;
+const narrowNavigation = matchMedia('(max-width: 599px)');
+const moreNavigation = $('#more-navigation');
+const extraNavigation = $('#extra-navigation');
+const secondaryViews = [...document.querySelectorAll('[data-view="dishes"], [data-view="costs"]')];
+
+function setMoreNavigation(open) {
+  moreNavigation.setAttribute('aria-expanded', String(open));
+  extraNavigation.hidden = !open;
+}
+
+function adaptNavigation() {
+  const narrow = narrowNavigation.matches;
+  const restoreFocus = document.activeElement === moreNavigation || secondaryViews.includes(document.activeElement);
+  moreNavigation.hidden = !narrow;
+  if (narrow) extraNavigation.append(...secondaryViews);
+  else moreNavigation.before(...secondaryViews);
+  setMoreNavigation(false);
+  if (restoreFocus) (narrow ? moreNavigation : secondaryViews[0]).focus();
+}
+
+moreNavigation.addEventListener('click', () => setMoreNavigation(extraNavigation.hidden));
+narrowNavigation.addEventListener('change', adaptNavigation);
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && !extraNavigation.hidden) {
+    setMoreNavigation(false);
+    moreNavigation.focus();
+  }
+});
+document.addEventListener('click', event => {
+  if (!event.target.closest('.sidebar') && !extraNavigation.hidden) setMoreNavigation(false);
+});
+adaptNavigation();
+
 const compactCalendar = matchMedia('(max-width: 699px)');
 compactCalendar.addEventListener('change', () => { if (view === 'calendar' && revision) render(); });
 let monthView = true;
@@ -79,27 +112,43 @@ function hideNotice() {
 
 $('#undo').addEventListener('click', () => undoAction?.());
 
-async function writeState(next) {
+async function writeState(next, expectedRevision = revision) {
   const response = await fetch('api/state', {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json', ...(csrfToken && { 'X-Haushalt-CSRF': csrfToken }) },
-    body: JSON.stringify({ revision, data: next }),
+    body: JSON.stringify({ revision: expectedRevision, data: next }),
   });
   if (response.status === 409) return false;
+  if (response.status === 413) throw new RangeError('Storage request too large');
   if (!response.ok) throw new Error('Save failed');
   ({ revision, data } = await response.json());
   return true;
 }
 
-async function save(kind, entries) {
+async function save(kind, entries, draft, retry) {
   if (saving || revision === 0) return false;
   saving = true;
   try {
-    if (await writeState({ ...data, [kind]: entries })) return true;
-    announce('Ein anderer Tab hat Änderungen gespeichert. Aktualisiere die Seite, bevor du erneut speicherst.');
+    const approved = draft?.overwrite;
+    if (draft) draft.overwrite = null;
+    if (approved) {
+      const replacement = mergeIndependentEntries(data[kind], entries, approved.data[kind], true);
+      if (await writeState({ ...approved.data, [kind]: replacement }, approved.revision)) return true;
+    } else if (await writeState({ ...data, [kind]: entries })) return true;
+    const latest = await readState();
+    const merged = latest && mergeIndependentEntries(data[kind], entries, latest.data[kind]);
+    const listsStillExist = kind !== 'tasks' || merged?.every(task => latest.data.taskLists.some(list => list.id === task.listId));
+    if (merged && listsStillExist && await writeState({ ...latest.data, [kind]: merged }, latest.revision)) return true;
+    if (draft && latest && editor.open && editing === draft) {
+      draft.conflict = { latest, retry };
+      $('#conflict-overwrite').textContent = retry === removeEntry ? 'Trotzdem löschen' : 'Meine Änderungen speichern';
+      $('#conflict-actions').hidden = false;
+      $('#conflict-reload').focus();
+    }
+    announce('Eintrag wurde gleichzeitig geändert. Deine Eingaben sind noch da.');
     return false;
-  } catch {
-    announce('Speichern fehlgeschlagen. Bitte versuche es erneut.');
+  } catch (error) {
+    announce(error instanceof RangeError ? 'Der gemeinsame Datenbestand ist zu groß zum Speichern.' : 'Speichern fehlgeschlagen. Bitte versuche es erneut.');
     return false;
   } finally {
     saving = false;
@@ -138,9 +187,70 @@ async function initialize() {
   if (!await writeState(normalizeHousehold(initial))) ({ revision, data } = await readState());
 }
 
-function openEditor(kind, item) {
-  editing = { kind, item };
+async function downloadAttachment(file) {
+  try {
+    const response = await fetch('api/attachments/' + file.id);
+    if (!response.ok) throw new Error('Download failed');
+    const url = URL.createObjectURL(await response.blob());
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = file.name;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+  } catch {
+    $('#edit-error').textContent = 'Der Anhang konnte nicht heruntergeladen werden.';
+  }
+}
+
+function showAttachments() {
+  const list = $('#attachment-list');
+  list.replaceChildren();
+  const files = [...editing.attachments, ...editing.pendingFiles];
+  files.forEach((file, index) => {
+    const row = element('li', 'attachment-row');
+    const saved = index < editing.attachments.length;
+    const label = saved ? button(file.name, () => downloadAttachment(file)) : element('span', '', file.name);
+    row.append(label, button('Entfernen', () => {
+      if (saved) editing.attachments.splice(index, 1);
+      else editing.pendingFiles.splice(index - editing.attachments.length, 1);
+      showAttachments();
+      form.elements.files.focus();
+    }));
+    row.lastElementChild.setAttribute('aria-label', file.name + ' entfernen');
+    list.append(row);
+  });
+}
+
+form.elements.files.addEventListener('change', () => {
+  const input = form.elements.files;
+  const files = [...input.files];
+  input.value = '';
+  if (!files.length) return;
+  if (editing.attachments.length + editing.pendingFiles.length + files.length > maxAttachments
+    || files.some(file => !file.size || file.size > maxAttachmentBytes)) {
+    $('#edit-error').textContent = 'Wähle insgesamt bis zu zwei Dateien mit jeweils mehr als 0 Byte und höchstens 20 MB.';
+    return;
+  }
+  editing.pendingFiles.push(...files);
+  $('#edit-error').textContent = '';
+  showAttachments();
+});
+
+async function uploadAttachment(file) {
+  const response = await fetch('api/attachments', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/octet-stream', ...(csrfToken && { 'X-Haushalt-CSRF': csrfToken }) },
+    body: file,
+  });
+  if (!response.ok) throw new Error('Upload failed');
+  const { id } = await response.json();
+  return { name: file.name, id };
+}
+
+function openEditor(kind, item, occurrenceDay) {
+  editing = { kind, item, occurrenceDay, attachments: [...(item?.attachments ?? [])], pendingFiles: [], uploading: false };
   form.reset();
+  $('#conflict-actions').hidden = true;
   $('#edit-error').textContent = '';
   const isEvent = kind === 'calendar';
   const isTask = kind === 'tasks';
@@ -168,7 +278,11 @@ function openEditor(kind, item) {
   form.elements.amount.required = isCost;
   form.elements.amount.value = isCost && item ? (item.amountCents / 100).toFixed(2).replace('.', ',') : '';
   form.elements.frequency.value = item?.frequency ?? 'monthly';
-  $('#notes-field').hidden = !isDish;
+  $('#notes-field').hidden = !isDish && !isEvent && !isTask;
+  $('#notes-label').textContent = isDish ? 'Notizen und Zubereitung' : 'Notizen';
+  $('#attachments-field').hidden = !isEvent && !isTask;
+  form.elements.files.disabled = !isEvent && !isTask;
+  showAttachments();
   form.elements.notes.value = item?.notes ?? '';
   form.elements.listId.replaceChildren(...data.taskLists.map(list => new Option(list.title, list.id)));
   form.elements.listId.value = item?.listId ?? selectedList ?? data.taskLists[0].id;
@@ -184,29 +298,74 @@ function openEditor(kind, item) {
   form.elements[isTask ? 'taskReminder' : 'reminder'].value = item?.reminders?.[$('#profile').value] ?? '';
   $('#until-field').hidden = !isEvent || !form.elements.repeat.value;
   $('#remove').hidden = !item || isList;
-  $('#remove').textContent = item?.repeat ? 'Serie löschen' : 'Löschen';
+  $('#series-scope-field').hidden = !item?.repeat || !occurrenceDay;
+  form.elements.seriesScope.value = occurrenceDay ? 'single' : 'series';
+  updateSeriesScope();
   editor.showModal();
   (batch ? form.elements.batchTitles : form.elements.title).focus();
 }
 
+function singleOccurrence(draft) {
+  return draft.item?.repeat && draft.occurrenceDay && form.elements.seriesScope.value === 'single';
+}
+
+function updateSeriesScope() {
+  const { kind, item, occurrenceDay } = editing;
+  const single = singleOccurrence(editing);
+  if (item?.repeat) form.elements.date.value = single ? occurrenceDay : item.date;
+  $('#repeat-options').hidden = kind !== 'calendar' || Boolean(single);
+  $('#remove').textContent = item?.repeat ? (single ? 'Nur diesen Termin löschen' : 'Serie löschen') : 'Löschen';
+}
+
+form.elements.seriesScope.addEventListener('change', updateSeriesScope);
+$('#conflict-reload').addEventListener('click', () => {
+  const { kind, item, occurrenceDay, conflict } = editing;
+  if (!conflict) return;
+  ({ revision, data } = conflict.latest);
+  editor.close();
+  render();
+  const current = item && data[kind].find(entry => entry.id === item.id);
+  if (current) openEditor(kind, current, occurrenceDay && occursOn(current, occurrenceDay) ? occurrenceDay : undefined);
+  else announce(item ? 'Der Eintrag wurde inzwischen gelöscht.' : 'Aktuelle Daten geladen.');
+});
+$('#conflict-overwrite').addEventListener('click', () => {
+  const { conflict } = editing;
+  if (!conflict) return;
+  editing.overwrite = conflict.latest;
+  $('#conflict-actions').hidden = true;
+  conflict.retry();
+});
+
 form.elements.repeat.addEventListener('change', () => { $('#until-field').hidden = !form.elements.repeat.value; });
+editor.addEventListener('cancel', event => { if (editing?.uploading) event.preventDefault(); });
 $('#cancel').addEventListener('click', () => editor.close());
-$('#remove').addEventListener('click', async () => {
-  const { kind, item } = editing;
+async function removeEntry() {
+  const draft = editing;
+  const { kind, item, occurrenceDay } = draft;
   const previous = data[kind];
-  if (!await save(kind, previous.filter(entry => entry.id !== item.id))) return;
+  const next = singleOccurrence(draft) ? changeSeriesOccurrence(previous, item.id, occurrenceDay)
+    : previous.filter(entry => entry.id !== item.id && (kind !== 'calendar' || entry.seriesId !== item.id));
+  if (!next || !await save(kind, next, draft, removeEntry)) {
+    $('#edit-error').textContent = $('#status').textContent || 'Der Termin konnte nicht gelöscht werden.';
+    return;
+  }
   editor.close();
   render();
   $('#heading').focus();
   announce('Eintrag gelöscht.', async () => {
-    if (await save(kind, [...data[kind], item])) { render(); announce('Eintrag wiederhergestellt.'); }
+    const restored = mergeIndependentEntries(next, previous, data[kind]);
+    if (restored && await save(kind, restored)) { render(); announce('Eintrag wiederhergestellt.'); }
   });
-});
+}
+$('#remove').addEventListener('click', removeEntry);
 
 form.addEventListener('submit', async event => {
   event.preventDefault();
   const values = Object.fromEntries(new FormData(form));
-  const { kind, item } = editing;
+  const draft = editing;
+  if (draft.uploading || saving) return;
+  const { kind, item, occurrenceDay } = draft;
+  const single = singleOccurrence(draft);
   const batch = !item && Object.hasOwn(batchLabels, kind);
   const titles = batch ? batchTitles(values.batchTitles) : [values.title.trim()];
   if (batch && (!titles.length || titles.some(title => title.length > 160))) {
@@ -215,7 +374,7 @@ form.addEventListener('submit', async event => {
     return;
   }
   const [title] = titles;
-  if (!title || (kind === 'calendar' && values.repeat && values.until && values.until < values.date)) {
+  if (!title || (kind === 'calendar' && !single && values.repeat && values.until && values.until < values.date)) {
     $('#edit-error').textContent = title ? 'Das Serienende muss am Startdatum oder danach liegen.' : 'Bitte gib einen Titel ein.';
     return;
   }
@@ -237,14 +396,51 @@ form.addEventListener('submit', async event => {
     }
     Object.assign(entry, { amountCents, frequency: values.frequency, person: values.person });
   }
-  if (kind === 'dishes') entry.notes = values.notes.trim();
+  if (kind === 'dishes' || kind === 'calendar' || kind === 'tasks') entry.notes = values.notes.trim();
+  if (kind === 'calendar' || kind === 'tasks') {
+    const files = [...draft.pendingFiles];
+    const submit = form.querySelector('button[type=submit]');
+    const cancel = $('#cancel');
+    const remove = $('#remove');
+    const input = form.elements.files;
+    draft.uploading = true;
+    submit.disabled = true;
+    cancel.disabled = true;
+    remove.disabled = true;
+    input.disabled = true;
+    $('#attachment-list').inert = true;
+    if (files.length) $('#edit-progress').textContent = 'Anhänge werden hochgeladen …';
+    try {
+      if (!validAttachments(files.map(file => ({ name: file.name, id: '0'.repeat(64) })))) throw new Error('Invalid filename');
+      for (const file of files) {
+        draft.attachments.push(await uploadAttachment(file));
+        draft.pendingFiles.shift();
+      }
+      entry.attachments = [...draft.attachments];
+    } catch {
+      $('#edit-error').textContent = 'Ein Anhang konnte nicht hochgeladen werden. Prüfe Dateiname und Verbindung.';
+      return;
+    } finally {
+      draft.uploading = false;
+      submit.disabled = false;
+      cancel.disabled = false;
+      remove.disabled = false;
+      input.disabled = false;
+      $('#attachment-list').inert = false;
+      $('#edit-progress').textContent = '';
+      showAttachments();
+      if (files.length) submit.focus();
+    }
+    if (editing !== draft || !editor.open) return;
+  }
   const added = batch ? titles.map(taskTitle => ({ ...entry, id: newId(), title: taskTitle })) : [entry];
-  const entries = item ? data[kind].map(old => old.id === item.id ? entry : old) : [...data[kind], ...added];
-  if (!await save(kind, entries)) {
+  const entries = single ? changeSeriesOccurrence(data.calendar, item.id, occurrenceDay, { ...entry, id: newId() })
+    : item ? data[kind].map(old => old.id === item.id ? entry : old) : [...data[kind], ...added];
+  if (!entries || !await save(kind, entries, draft, () => form.requestSubmit())) {
     $('#edit-error').textContent = $('#status').textContent || 'Speichern ist gerade nicht möglich. Deine Eingaben sind noch da.';
     return;
   }
-  if (kind === 'calendar' && !item) selected = entry.date;
+  if (kind === 'calendar' && (!item || single)) selected = entry.date;
   if (kind === 'taskLists') selectedList = entry.id;
   if (batch && kind === 'tasks') selectedList = entry.listId;
   editor.close();
@@ -259,7 +455,7 @@ function card(title) {
   return section;
 }
 
-function itemRow(kind, item) {
+function itemRow(kind, item, day) {
   const row = element('div', 'row');
   if (kind === 'tasks' || kind === 'shopping') {
     const checkbox = element('input');
@@ -291,7 +487,7 @@ function itemRow(kind, item) {
     row.append(element('span', 'public-title', item.title), element('span', 'badge ' + item.category, publicLabels[item.category]));
     return row;
   }
-  const detail = button(kind === 'shopping' ? 'Bearbeiten' : item.title, () => openEditor(kind, item), 'item-title');
+  const detail = button(kind === 'shopping' ? 'Bearbeiten' : item.title, () => openEditor(kind, item, day), 'item-title');
   detail.setAttribute('aria-label', item.title + ' bearbeiten');
   row.append(detail);
   if (kind === 'tasks' && view === 'today') {
@@ -300,6 +496,11 @@ function itemRow(kind, item) {
   if (item.person) row.append(element('span', 'badge ' + item.person, people[item.person]));
   if (kind === 'tasks' && item.date) row.append(element('span', 'time', format(item.date, { day: 'numeric', month: 'short' })));
   if (item.reminders?.[$('#profile').value]) row.append(element('span', 'time', 'Erinnerung'));
+  if (kind === 'calendar' || kind === 'tasks') {
+    const count = item.attachments?.length ?? 0;
+    const extras = [item.notes && 'Notiz', count === 1 ? '1 Anhang' : count > 1 ? count + ' Anhänge' : ''].filter(Boolean);
+    if (extras.length) row.append(element('span', 'time entry-extras', extras.join(' · ')));
+  }
   return row;
 }
 
@@ -308,9 +509,9 @@ const householdEventsOn = day => data.calendar.filter(item => occursOn(item, day
 const visiblePublicDatesOn = day => publicDatesOn(day).filter(entry => showSchoolVacations || entry.category !== 'vacation');
 const eventsOn = day => [...visiblePublicDatesOn(day), ...householdEventsOn(day)];
 
-function list(section, kind, entries, empty) {
+function list(section, kind, entries, empty, day) {
   if (!entries.length) section.append(element('p', 'empty', empty));
-  for (const entry of entries) section.append(itemRow(kind, entry));
+  for (const entry of entries) section.append(itemRow(kind, entry, day));
 }
 
 function calendarView() {
@@ -323,6 +524,7 @@ function calendarView() {
   const shortDate = day => format(day, { day: 'numeric', month: 'short' });
   const title = monthView ? format(selected, { month: 'long', year: 'numeric' }) : shortDate(firstDay) + ' – ' + shortDate(lastDay);
   const panel = card(title);
+  panel.classList.add('calendar-card');
   const toolbar = element('div', 'toolbar');
   const navigate = direction => {
     if (monthView) {
@@ -376,6 +578,13 @@ function calendarView() {
   legend.append(element('span', 'badge holiday', publicLabels.holiday), vacationLabel);
   panel.append(toolbar, legend);
   const grid = element('div', 'calendar-grid ' + (monthView ? 'month' : 'week'));
+  if (monthView) {
+    for (let index = 0; index < 7; index++) {
+      const header = element('span', 'calendar-weekday', format(shiftDay(firstDay, index), { weekday: 'short' }));
+      header.setAttribute('aria-hidden', 'true');
+      grid.append(header);
+    }
+  }
   for (let index = 0; index < (monthView ? 42 : 7); index++) {
     const day = shiftDay(base, index - weekday);
     const entries = eventsOn(day);
@@ -384,11 +593,13 @@ function calendarView() {
       render();
       $('#add-calendar-event').focus();
     }, 'day');
-    cell.setAttribute('aria-label', format(day, { dateStyle: 'full' }) + ', ' + entries.length + ' Termine');
+    cell.setAttribute('aria-label', format(day, { dateStyle: 'full' }) + ', ' + entries.length + (entries.length === 1 ? ' Termin' : ' Termine'));
+    if (monthView && day.slice(0, 7) !== base.slice(0, 7)) cell.classList.add('outside-month');
     cell.setAttribute('aria-pressed', String(day === selected));
     if (day === today) cell.setAttribute('aria-current', 'date');
     if (entries.length) cell.setAttribute('aria-description', entries.map(entry => (publicLabels[entry.category] ?? people[entry.person]) + ' – ' + entry.title).join(', '));
     cell.append(element('span', 'day-label', format(day, monthView ? { day: 'numeric' } : { weekday: 'short', day: 'numeric' })));
+    if (day === today) cell.classList.add('current-day');
     for (const entry of entries) {
       const chip = element('span', 'event-chip ' + (entry.category ?? entry.person), entry.title);
       chip.title = entry.title;
@@ -401,7 +612,7 @@ function calendarView() {
   const addEvent = button('Termin hinzufügen', () => openEditor('calendar'), 'primary');
   addEvent.id = 'add-calendar-event';
   agenda.append(addEvent);
-  list(agenda, 'calendar', eventsOn(selected), 'Keine Termine an diesem Tag.');
+  list(agenda, 'calendar', eventsOn(selected), 'Keine Termine an diesem Tag.', selected);
   if (compact && !monthView) {
     for (let offset = 1; offset <= 6; offset++) {
       const day = shiftDay(selected, offset);
@@ -409,7 +620,7 @@ function calendarView() {
       if (!entries.length) continue;
       const group = element('section', 'agenda-day');
       group.append(element('h3', '', format(day, { weekday: 'long', day: 'numeric', month: 'long' })));
-      list(group, 'calendar', entries, '');
+      list(group, 'calendar', entries, '', day);
       agenda.append(group);
     }
   }
@@ -425,7 +636,7 @@ function todayView() {
     agenda.append(element('p', 'empty', 'Heute keine Termine. Als Nächstes: ' + format(nextDay, { dateStyle: 'full' })));
   }
   const entries = [...visiblePublicDatesOn(today), ...(nextDay ? householdEventsOn(nextDay) : [])];
-  list(agenda, 'calendar', entries, 'Keine Termine in den nächsten 31 Tagen.');
+  list(agenda, 'calendar', entries, 'Keine Termine in den nächsten 31 Tagen.', nextDay);
   agenda.append(button('Termin hinzufügen', () => { selected = today; openEditor('calendar'); }, 'primary'));
   const tasks = card('Fällige Aufgaben');
   list(tasks, 'tasks', data.tasks.filter(item => !item.done && item.date && item.date <= today), 'Keine Aufgaben fällig.');
@@ -564,6 +775,7 @@ function costsView() {
 function render() {
   $('#heading').textContent = labels[view];
   $('#subtitle').textContent = format(today, { dateStyle: 'full' });
+  moreNavigation.classList.toggle('contains-current', view === 'dishes' || view === 'costs');
   for (const node of document.querySelectorAll('[data-view]')) {
     if (node.dataset.view === view) node.setAttribute('aria-current', 'page');
     else node.removeAttribute('aria-current');
@@ -574,6 +786,7 @@ function render() {
 
 function changeView(next) {
   view = next;
+  setMoreNavigation(false);
   if (!undoAction) hideNotice();
   render();
   $('#heading').focus();
@@ -588,5 +801,5 @@ try {
   render();
 } catch {
   $('#view').textContent = 'Haushalt konnte nicht geladen werden. Lade die Seite erneut.';
-  for (const control of document.querySelectorAll('[data-view], #profile')) control.disabled = true;
+  for (const control of document.querySelectorAll('[data-view], #profile, #more-navigation')) control.disabled = true;
 }

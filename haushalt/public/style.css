@@ -164,3 +164,63 @@ label.calendar-toggle { display: inline-flex; align-items: center; gap: .3rem; m
 .calendar-navigation button { display: inline-flex; align-items: center; justify-content: center; gap: .3rem; }
 .calendar-arrow { color: var(--accent); font-size: 1.15em; font-weight: 700; }
 .calendar-view-switch { color: var(--accent); border-style: dashed; font-weight: 650; }
+
+#attachment-list { display: grid; gap: .35rem; padding: 0; margin: .5rem 0 0; list-style: none; }
+.attachment-row { display: flex; flex-wrap: wrap; gap: .35rem; }
+.attachment-row button { min-width: 0; overflow-wrap: anywhere; }
+#attachment-limit { margin-top: .25rem; }
+
+.calendar-weekday { text-align: center; font-size: .75rem; font-weight: 650; color: var(--muted); }
+.outside-month .day-label { color: var(--muted); }
+.day.outside-month:not([aria-pressed=true]) { background: #f5f3ec; }
+.attachment-row { align-items: center; }
+.attachment-row span { overflow-wrap: anywhere; min-width: 0; }
+.entry-extras { flex-basis: 100%; }
+#edit-progress:empty { display: none; }
+
+.extra-navigation {
+  position: absolute;
+  right: max(.5rem, env(safe-area-inset-right));
+  bottom: 100%;
+  min-width: 9.5rem;
+  padding: .4rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: .85rem;
+  box-shadow: 0 6px 24px #202c2726;
+}
+.extra-navigation button { display: flex; align-items: center; gap: .55rem; width: 100%; padding-inline: .65rem; }
+#more-navigation.contains-current { background: #dceadd; color: #18412f; font-weight: 650; }
+.current-day .day-label {
+  align-self: center;
+  min-width: 1.4rem;
+  padding: .1rem .22rem;
+  border-radius: 1rem;
+  background: var(--accent);
+  color: white;
+  text-decoration: none;
+}
+.day[aria-current=date] .day-label { text-decoration: none; }
+
+@media (max-width: 599px) {
+  main { padding-inline: .65rem; padding-bottom: calc(6rem + env(safe-area-inset-bottom)); }
+  nav { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  nav button { font-size: .79rem; min-height: 3.25rem; }
+  .notice { bottom: calc(4.2rem + env(safe-area-inset-bottom)); }
+  .calendar-card { padding-inline: .5rem; }
+  .calendar-card > h2, .calendar-card > .toolbar, .calendar-card > .legend { margin-inline: .2rem; }
+  .calendar-card > .toolbar { width: calc(100% - .4rem); }
+  .calendar-grid .day { min-height: 2.75rem; }
+  .calendar-grid .event-chip { font-size: .72rem; }
+  dialog { padding: .9rem; max-height: 82dvh; scroll-padding-bottom: 4.5rem; }
+  dialog input, dialog select, dialog textarea, .quick input { font-size: max(1rem, 16px); }
+  dialog .actions {
+    position: sticky;
+    bottom: -.9rem;
+    background: var(--surface);
+    margin: 0 -.9rem -.9rem;
+    padding: .55rem .9rem max(.7rem, env(safe-area-inset-bottom));
+    border-top: 1px solid var(--line);
+  }
+  dialog .actions .primary { flex: 1 1 auto; }
+}

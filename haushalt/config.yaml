@@ -1,5 +1,5 @@
 name: Haushalt
-version: "0.1.6"
+version: "0.1.7"
 slug: haushalt
 description: Shared calendar, tasks, groceries, dishes and fixed costs
 url: https://github.com/capecreate/Haushalt-Home-Assistant
@@ -9,6 +9,7 @@ arch:
 startup: application
 init: true
 ingress: true
+ingress_stream: true
 ingress_port: 8099
 panel_title: Haushalt
 panel_icon: mdi:home-outline

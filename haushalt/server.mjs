@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { mkdir, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { createStore } from './store.mjs';
-import { normalizeHousehold, paymentsPerYear } from './public/model.mjs';
+import { normalizeHousehold, paymentsPerYear, validAttachments, maxAttachmentBytes, maxAttachments } from './public/model.mjs';
 
 import { ingressProfile, isolateReminders, mergeReminders } from './ingress.mjs';
 
@@ -14,6 +14,16 @@ const databasePath = process.env.HAUSHALT_DB_PATH;
 if (!databasePath) await mkdir(directory, { recursive: true });
 const store = createStore(databasePath ?? fileURLToPath(new URL('household.sqlite', directory)));
 if (ingress && !store.read()) store.write(0, normalizeHousehold({ calendar: [], tasks: [], shopping: [] }));
+const existing = store.read();
+if (existing && attachmentReferences(existing.data).some(file => typeof file.content === 'string')) {
+  const migrate = kind => existing.data[kind].map(entry => ({
+    ...entry,
+    ...(entry.attachments && { attachments: entry.attachments.map(file => typeof file.content === 'string'
+      ? { name: file.name, id: store.addAttachment(Buffer.from(file.content, 'base64')) }
+      : file) }),
+  }));
+  store.write(existing.revision, { ...existing.data, calendar: migrate('calendar'), tasks: migrate('tasks') });
+}
 const csrfTokens = ingress ? { andi: randomBytes(32).toString('hex'), elli: randomBytes(32).toString('hex') } : {};
 const profileLabels = { andi: options.andi_label || 'Person 1', elli: options.elli_label || 'Person 2' };
 const origin = 'http://127.0.0.1:4322';
@@ -38,17 +48,24 @@ const people = ['andi', 'elli', 'shared'];
 const date = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value))
   && new Date(value).toISOString().slice(0, 10) === value;
 
-function validEntry(entry, kind) {
+function validEntry(entry, kind, existing) {
   if (!entry || typeof entry.id !== 'string' || entry.id.length > 100 || !entry.id
       || typeof entry.title !== 'string' || !entry.title.trim() || entry.title.length > 160
       || (entry.done !== undefined && typeof entry.done !== 'boolean') || entry.category !== undefined) return false;
   if (kind === 'shopping' || kind === 'taskLists') return true;
   if (kind === 'dishes') return typeof entry.notes === 'string' && entry.notes.length <= 6000;
+  if ((kind === 'calendar' || kind === 'tasks')
+    && ((entry.notes !== undefined && (typeof entry.notes !== 'string' || entry.notes.length > 6000))
+      || (entry.attachments !== undefined && !validEntryAttachments(entry.attachments, existing?.get(entry.id))))) return false;
   if (!people.includes(entry.person)) return false;
   if (kind === 'costs') return Number.isSafeInteger(entry.amountCents)
     && entry.amountCents > 0 && entry.amountCents <= 999999999
     && Object.hasOwn(paymentsPerYear, entry.frequency);
-  if (kind === 'calendar' && !date(entry.date)) return false;
+  if (kind === 'calendar') {
+    if (!date(entry.date)) return false;
+    if (entry.excludedDates !== undefined && (!Array.isArray(entry.excludedDates) || !entry.excludedDates.every(date))) return false;
+    if (entry.seriesId !== undefined && (typeof entry.seriesId !== 'string' || entry.seriesId === entry.id)) return false;
+  }
   if (kind === 'tasks' && entry.date && !date(entry.date)) return false;
   if (entry.time && !/^([01]\d|2[0-3]):[0-5]\d$/.test(entry.time)) return false;
   if (entry.repeat && !['daily', 'weekly', 'monthly', 'yearly'].includes(entry.repeat)) return false;
@@ -61,12 +78,25 @@ function validEntry(entry, kind) {
     }));
 }
 
-function validData(data) {
-  return data && kinds.every(kind => Array.isArray(data[kind])
-    && data[kind].every(entry => validEntry(entry, kind))
-    && new Set(data[kind].map(entry => entry.id)).size === data[kind].length)
+function validEntryAttachments(files, previous) {
+  if (validAttachments(files)) return true;
+  return previous?.length > maxAttachments && validAttachments(files, previous.length)
+    && files.every(file => previous.some(old => old.id === file.id && old.name === file.name));
+}
+
+function attachmentReferences(data) {
+  return [...data.calendar, ...data.tasks].flatMap(entry => entry.attachments ?? []);
+}
+
+function validData(data, previous) {
+  return data && kinds.every(kind => {
+    const existing = (kind === 'calendar' || kind === 'tasks') && new Map((previous?.[kind] ?? []).map(entry => [entry.id, entry.attachments]));
+    return Array.isArray(data[kind]) && data[kind].every(entry => validEntry(entry, kind, existing || null))
+      && new Set(data[kind].map(entry => entry.id)).size === data[kind].length;
+  })
     && data.taskLists.length > 0
-    && data.tasks.every(task => data.taskLists.some(list => list.id === task.listId));
+    && data.tasks.every(task => data.taskLists.some(list => list.id === task.listId))
+    && attachmentReferences(data).every(file => store.hasAttachment(file.id));
 }
 
 function responseState(current, profile) {
@@ -77,34 +107,66 @@ function responseState(current, profile) {
     : { revision: current.revision, data };
 }
 
+function canWrite(request, profile) {
+  return ingress ? request.headers['x-haushalt-csrf'] === csrfTokens[profile] : request.headers.origin === origin;
+}
+
+async function serveAttachment(request, response, profile, id) {
+  if (request.method === 'GET' && id) {
+    const current = store.read();
+    const reference = current && attachmentReferences(current.data).find(file => file.id === id);
+    const content = reference && store.readAttachment(id);
+    if (!content) return json(response, 404, null);
+    response.writeHead(200, {
+      'Content-Type': 'application/octet-stream',
+      'Content-Disposition': 'attachment',
+      'Content-Length': content.length,
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+    }).end(content);
+    return;
+  }
+  if (request.method !== 'POST' || id) return json(response, 405, null);
+  if (!canWrite(request, profile) || request.headers['content-type'] !== 'application/octet-stream') return json(response, 403, null);
+  const chunks = [];
+  let size = 0;
+  let tooLarge = false;
+  for await (const chunk of request) {
+    size += chunk.length;
+    if (size > maxAttachmentBytes) tooLarge = true;
+    if (!tooLarge) chunks.push(chunk);
+  }
+  if (tooLarge) return json(response, 413, null);
+  if (!size) return json(response, 400, null);
+  return json(response, 201, { id: store.addAttachment(Buffer.concat(chunks, size)) });
+}
+
 async function serveState(request, response, profile) {
   if (request.method === 'GET') {
     const current = store.read();
     return json(response, 200, responseState(current, profile));
   }
   if (request.method !== 'PUT') return json(response, 405, null);
-  const sameOrigin = ingress
-    ? request.headers['x-haushalt-csrf'] === csrfTokens[profile]
-    : request.headers.origin === origin;
-  if (!sameOrigin || request.headers['content-type'] !== 'application/json') {
+  if (!canWrite(request, profile) || request.headers['content-type'] !== 'application/json') {
     return json(response, 403, null);
   }
   let raw = '';
   request.setEncoding('utf8');
   for await (const chunk of request) {
     raw += chunk;
-    if (raw.length > 2_000_000) {
+    if (raw.length > 24_000_000) {
       json(response, 413, null);
       return;
     }
   }
   let input;
   try { input = JSON.parse(raw); } catch { return json(response, 400, null); }
-  if (!Number.isSafeInteger(input?.revision) || input.revision < 0 || !validData(input.data)) {
+  const current = store.read();
+  if (!Number.isSafeInteger(input?.revision) || input.revision < 0 || !validData(input.data, current?.data)) {
     return json(response, 400, null);
   }
   const data = normalizeHousehold(Object.fromEntries(kinds.map(kind => [kind, input.data[kind]])));
-  const next = store.write(input.revision, profile ? mergeReminders(data, store.read().data, profile) : data);
+  const next = store.write(input.revision, profile ? mergeReminders(data, current.data, profile) : data);
   return json(response, next ? 200 : 409, responseState(next, profile));
 }
 
@@ -118,6 +180,11 @@ createServer(async (request, response) => {
   try {
     if (path === '/api/state') {
       await serveState(request, response, profile);
+      return;
+    }
+    const attachmentPath = /^\/api\/attachments(?:\/([a-f0-9]{64}))?$/.exec(path);
+    if (attachmentPath) {
+      await serveAttachment(request, response, profile, attachmentPath[1]);
       return;
     }
     const asset = assets.get(path);

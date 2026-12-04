@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Haushalt</title>
   <link rel="stylesheet" href="style.css">
   <script type="module" src="app.mjs"></script>
@@ -18,6 +18,8 @@
       <button data-view="shopping"><span aria-hidden="true">≡</span>Einkauf</button>
       <button data-view="dishes"><span aria-hidden="true">♨</span>Gerichte</button>
       <button data-view="costs"><span aria-hidden="true">€</span>Fixkosten</button>
+      <button type="button" id="more-navigation" aria-expanded="false" aria-controls="extra-navigation" hidden><span aria-hidden="true">⋯</span>Mehr</button>
+      <div id="extra-navigation" class="extra-navigation" hidden></div>
     </nav>
   </aside>
   <main id="content">
@@ -31,6 +33,9 @@
   <dialog id="editor" aria-labelledby="editor-heading">
     <form id="edit-form">
       <h2 id="editor-heading"></h2>
+      <label id="series-scope-field" hidden>Änderung gilt für <select name="seriesScope">
+        <option value="single">Nur diesen Termin</option><option value="series">Ganze Serie</option>
+      </select></label>
       <label id="title-field">Titel <input name="title" maxlength="160" required></label>
       <label id="batch-titles-field" hidden><span id="batch-titles-label"></span><textarea name="batchTitles" rows="4" disabled></textarea></label>
       <label id="date-field"><span id="date-label">Datum</span><input name="date" type="date"></label>
@@ -39,7 +44,12 @@
       <label id="list-field">Aufgabenliste <select name="listId"></select></label>
       <label id="amount-field">Betrag je Zahlung (€) <input name="amount" inputmode="decimal" maxlength="10" placeholder="z. B. 19,90"></label>
       <label id="frequency-field">Zahlungsrhythmus <select name="frequency"><option value="monthly">Monatlich</option><option value="quarterly">Vierteljährlich</option><option value="annual">Jährlich</option></select></label>
-      <label id="notes-field">Notizen und Zubereitung <textarea name="notes" rows="4" maxlength="6000"></textarea></label>
+      <label id="notes-field"><span id="notes-label">Notizen und Zubereitung</span> <textarea name="notes" rows="4" maxlength="6000"></textarea></label>
+      <section id="attachments-field" hidden aria-label="Anhänge">
+        <label>Anhänge hinzufügen <input name="files" type="file" multiple aria-describedby="attachment-limit"></label>
+        <p id="attachment-limit" class="time">Bis zu 2 Dateien mit jeweils 20 MB.</p>
+        <ul id="attachment-list"></ul>
+      </section>
       <details id="repeat-options"><summary>Wiederholung</summary>
       <label id="repeat-field">Wiederholung <select name="repeat"><option value="">Einmalig</option><option value="daily">Täglich</option><option value="weekly">Wöchentlich</option><option value="monthly">Monatlich</option><option value="yearly">Jährlich</option></select></label>
       <label id="until-field">Serienende <input name="until" type="date"></label>
@@ -48,8 +58,13 @@
       <label id="reminder-field">Meine Erinnerung <select name="reminder"><option value="">Aus</option><option value="15">15 Minuten vorher</option><option value="30">30 Minuten vorher</option><option value="60">Eine Stunde vorher</option><option value="1440">Einen Tag vorher</option></select></label>
       <label id="task-reminder-field">Meine Erinnerung <input name="taskReminder" type="datetime-local"></label>
       </details>
+      <p class="time" id="edit-progress" role="status"></p>
       <p class="form-error" id="edit-error" role="alert"></p>
-      <div class="actions"><button type="button" class="danger" id="remove" hidden>Löschen</button><button type="button" id="cancel">Abbrechen</button><button class="primary">Speichern</button></div>
+      <div id="conflict-actions" class="toolbar" hidden>
+        <button type="button" id="conflict-reload">Aktuelle Version laden</button>
+        <button type="button" id="conflict-overwrite">Meine Änderungen speichern</button>
+      </div>
+      <div class="actions"><button type="button" class="danger" id="remove" hidden>Löschen</button><button type="button" id="cancel">Abbrechen</button><button type="submit" class="primary">Speichern</button></div>
     </form>
   </dialog>
 </body>
