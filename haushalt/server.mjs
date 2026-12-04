@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import { mkdir, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { createStore } from './store.mjs';
+import { refreshSchoolHolidays } from './school-holidays.mjs';
 import { normalizeHousehold, paymentsPerYear, validAttachments, maxAttachmentBytes, maxAttachments } from './public/model.mjs';
 
 import { ingressProfile, isolateReminders, mergeReminders } from './ingress.mjs';
@@ -27,6 +28,12 @@ if (existing && attachmentReferences(existing.data).some(file => typeof file.con
 const csrfTokens = ingress ? { andi: randomBytes(32).toString('hex'), elli: randomBytes(32).toString('hex') } : {};
 const profileLabels = { andi: options.andi_label || 'Person 1', elli: options.elli_label || 'Person 2' };
 const origin = 'http://127.0.0.1:4322';
+if (ingress) {
+  const checkSchoolHolidays = () => refreshSchoolHolidays(store).catch(() => console.warn('School holiday cache could not be updated'));
+  void checkSchoolHolidays();
+  setInterval(checkSchoolHolidays, 24 * 60 * 60 * 1000).unref();
+}
+
 const assets = new Map([
   ['/', ['index.html', 'text/html']],
   ['/style.css', ['style.css', 'text/css']],
@@ -180,6 +187,10 @@ createServer(async (request, response) => {
   try {
     if (path === '/api/state') {
       await serveState(request, response, profile);
+      return;
+    }
+    if (path === '/api/school-holidays' && request.method === 'GET') {
+      json(response, 200, Object.values(store.readSchoolHolidays().years).flat());
       return;
     }
     const attachmentPath = /^\/api\/attachments(?:\/([a-f0-9]{64}))?$/.exec(path);

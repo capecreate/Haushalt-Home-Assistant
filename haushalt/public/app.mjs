@@ -67,6 +67,16 @@ const compactCalendar = matchMedia('(max-width: 699px)');
 compactCalendar.addEventListener('change', () => { if (view === 'calendar' && revision) render(); });
 let monthView = true;
 let showSchoolVacations = false;
+let additionalVacations = [];
+
+async function loadSchoolHolidays() {
+  try {
+    const response = await fetch('api/school-holidays');
+    if (response.ok) additionalVacations = await response.json();
+  } catch {
+    // The bundled dates remain available.
+  }
+}
 let editing;
 let undoAction;
 let noticeTimer;
@@ -506,7 +516,7 @@ function itemRow(kind, item, day) {
 
 const householdEventsOn = day => data.calendar.filter(item => occursOn(item, day))
   .sort((a, b) => (a.time || '').localeCompare(b.time || ''));
-const visiblePublicDatesOn = day => publicDatesOn(day).filter(entry => showSchoolVacations || entry.category !== 'vacation');
+const visiblePublicDatesOn = day => publicDatesOn(day, additionalVacations).filter(entry => showSchoolVacations || entry.category !== 'vacation');
 const eventsOn = day => [...visiblePublicDatesOn(day), ...householdEventsOn(day)];
 
 function list(section, kind, entries, empty, day) {
@@ -569,10 +579,12 @@ function calendarView() {
   vacationToggle.type = 'checkbox';
   vacationToggle.id = 'school-vacations';
   vacationToggle.checked = showSchoolVacations;
-  vacationToggle.addEventListener('change', () => {
+  vacationToggle.addEventListener('change', async () => {
     showSchoolVacations = vacationToggle.checked;
+    if (showSchoolVacations) await loadSchoolHolidays();
+    if (view !== 'calendar') return;
     render();
-    $('#school-vacations').focus();
+    $('#school-vacations')?.focus();
   });
   vacationLabel.append(vacationToggle, element('span', 'badge vacation', publicLabels.vacation));
   legend.append(element('span', 'badge holiday', publicLabels.holiday), vacationLabel);

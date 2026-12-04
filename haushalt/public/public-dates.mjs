@@ -53,9 +53,9 @@ function movableHolidays(year) {
   return holidays;
 }
 
-export function publicDatesOn(day) {
+export function publicDatesOn(day, additionalVacations = []) {
   const holiday = fixedHolidays.get(day.slice(5)) ?? movableHolidays(Number(day.slice(0, 4))).get(day);
-  const vacation = vacations.find(([start, end]) => day >= start && day <= end);
+  const vacation = [...additionalVacations, ...vacations].find(([start, end]) => day >= start && day <= end);
   const entries = [];
   if (holiday) entries.push({ category: 'holiday', title: holiday });
   if (vacation) entries.push({ category: 'vacation', title: vacation[2] });
