@@ -7,6 +7,9 @@ export function createStore(path) {
   database.exec('CREATE TABLE IF NOT EXISTS attachments (id TEXT PRIMARY KEY, content BLOB NOT NULL)');
   database.exec('CREATE TABLE IF NOT EXISTS school_holidays (id INTEGER PRIMARY KEY, cache TEXT NOT NULL)');
   database.exec('CREATE TABLE IF NOT EXISTS push_claims (key TEXT PRIMARY KEY, claimed_at INTEGER NOT NULL)');
+  database.exec('CREATE TABLE IF NOT EXISTS push_results (profile TEXT PRIMARY KEY, accepted INTEGER NOT NULL, time INTEGER NOT NULL, kind TEXT NOT NULL)');
+  const readPushResult = database.prepare('SELECT accepted, time, kind FROM push_results WHERE profile = ?');
+  const writePushResult = database.prepare('INSERT OR REPLACE INTO push_results VALUES (?, ?, ?, ?)');
   const claimPush = database.prepare('INSERT OR IGNORE INTO push_claims VALUES (?, ?)');
   const prunePush = database.prepare('DELETE FROM push_claims WHERE claimed_at < ?');
   const readHolidays = database.prepare('SELECT cache FROM school_holidays WHERE id = 1');
@@ -19,6 +22,13 @@ export function createStore(path) {
   const replace = database.prepare('UPDATE household SET revision = revision + 1, data = ? WHERE id = 1 AND revision = ?');
 
   return {
+    readPushResult(profile) {
+      const row = readPushResult.get(profile);
+      return row ? { ...row, accepted: Boolean(row.accepted) } : null;
+    },
+    recordPushResult(profile, accepted, time, kind) {
+      writePushResult.run(profile, Number(accepted), time, kind);
+    },
     claimPush(key, now) {
       return Boolean(claimPush.run(key, now).changes);
     },

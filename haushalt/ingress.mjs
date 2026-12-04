@@ -17,7 +17,11 @@ export function mergeReminders(data, previous, profile) {
   const other = profile === 'andi' ? 'elli' : 'andi';
   const restore = kind => {
     const current = new Map(previous[kind].map(entry => [entry.id, entry]));
-    return data[kind].map(entry => setReminder(entry, other, current.get(entry.id)?.reminders?.[other]));
+    return data[kind].map(entry => {
+      const source = current.get(entry.seriesId) ?? current.get(entry.reminderSourceId);
+      const old = current.get(entry.id) ?? source;
+      return setReminder(entry, other, old?.reminders?.[other]);
+    });
   };
   return { ...data, calendar: restore('calendar'), tasks: restore('tasks') };
 }

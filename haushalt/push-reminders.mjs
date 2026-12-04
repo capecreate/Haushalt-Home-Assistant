@@ -32,8 +32,16 @@ export function reminderTargets(options) {
       // An empty or invalid URL leaves push disabled for this profile.
     }
   }
-  if (targets.andi && targets.elli && targets.andi.href === targets.elli.href) return {};
+  if (targets.andi && targets.elli && targets.andi.pathname === targets.elli.pathname) return {};
   return targets;
+}
+
+export function pushStatus(options, profile) {
+  const key = profile + '_push_webhook_url';
+  if (!options[key]?.trim()) return 'missing';
+  if (reminderTargets(options)[profile]) return 'ready';
+  if (reminderTargets({ [key]: options[key] })[profile]) return 'duplicate';
+  return 'invalid';
 }
 
 export function dueReminders(data, now) {
@@ -42,7 +50,7 @@ export function dueReminders(data, now) {
   const result = [];
   function add(kind, entry, recipient, due, message) {
     if (due <= now && due > now - 10 * minute && message.trim()) {
-      result.push({ recipient, message, key: JSON.stringify([kind, entry.id, due, recipient]) });
+      result.push({ recipient, message, key: JSON.stringify([kind, entry.reminderSourceId ?? entry.id, due, recipient]) });
     }
   }
   for (const task of data.tasks) {
@@ -81,9 +89,13 @@ export async function dispatchReminders(store, targets, now = Date.now(), reques
   const current = store.read();
   if (!current) return;
   for (const item of dueReminders(current.data, now)) {
+    const latest = store.read();
+    if (latest?.revision !== current.revision) break;
     const target = targets[item.recipient];
     if (!target || !store.claimPush(item.key, now)) continue;
-    if (!await sendPush(target, item.message, request)) {
+    const accepted = await sendPush(target, item.message, request);
+    store.recordPushResult(item.recipient, accepted, now, 'reminder');
+    if (!accepted) {
       console.warn('Household reminder webhook did not confirm acceptance for profile ' + item.recipient);
     }
   }

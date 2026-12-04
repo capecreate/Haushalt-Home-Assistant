@@ -224,3 +224,19 @@ label.calendar-toggle { display: inline-flex; align-items: center; gap: .3rem; m
   }
   dialog .actions .primary { flex: 1 1 auto; }
 }
+
+#conflict-comparison { padding: .65rem; border: 1px solid var(--line); border-radius: .65rem; }
+#conflict-comparison h3 { margin: 0 0 .45rem; font-size: 1rem; }
+.conflict-field { display: grid; gap: .25rem; padding: .45rem 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; white-space: pre-wrap; }
+.calendar-day-actions { width: 100%; justify-content: space-between; }
+main section.card > h2 { font-size: clamp(1.05rem, 3.5vw, 1.25rem); }
+main .toolbar button[aria-pressed=true], main .cost-tile[aria-pressed=true] {
+  border-color: var(--accent);
+  box-shadow: inset 0 -2px var(--accent);
+}
+main .card .empty { line-height: 1.45; }
+@media (max-width: 599px) {
+  .calendar-card { margin-inline: -.15rem; }
+  .calendar-grid .event-chip { line-height: 1.15; padding: .12rem .11rem; }
+  .month .event-chip { -webkit-line-clamp: 3; }
+}

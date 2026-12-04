@@ -96,5 +96,33 @@ export function changeSeriesOccurrence(calendar, seriesId, day, replacement) {
     : entry);
   if (!replacement) return updated;
   const { excludedDates, ...single } = replacement;
-  return [...updated, { ...single, repeat: '', until: '', seriesId }];
+  return [...updated, { ...single, repeat: '', until: '', seriesId, originalDate: day, reminderSourceId: series.reminderSourceId ?? series.id }];
+}
+
+export function changeSeriesFrom(calendar, seriesId, day, replacement) {
+  const series = calendar.find(entry => entry.id === seriesId);
+  if (!series?.repeat || !occursOn(series, day)) return null;
+  const before = date => date < day;
+  const split = day !== series.date;
+  const following = replacement && {
+    ...replacement,
+    id: split ? replacement.id : series.id,
+    reminderSourceId: series.reminderSourceId ?? series.id,
+    excludedDates: (series.excludedDates ?? []).filter(date => !before(date)),
+  };
+  const entries = [];
+  for (const entry of calendar) {
+    if (entry.id === seriesId) {
+      if (split) entries.push({ ...entry, until: shiftDay(day, -1), excludedDates: (entry.excludedDates ?? []).filter(before) });
+      if (following) entries.push(following);
+    } else if (entry.seriesId !== seriesId || before(entry.originalDate ?? entry.date)) entries.push(entry);
+    else if (following) entries.push({ ...entry, seriesId: following.id });
+  }
+  return entries;
+}
+
+export function changedEditorFields(base, pending, latest, fields) {
+  const same = (left, right) => JSON.stringify(left) === JSON.stringify(right);
+  return fields.filter(field => !same(pending?.[field], latest?.[field])
+    && (!same(base?.[field], latest?.[field]) || !same(base?.[field], pending?.[field])));
 }

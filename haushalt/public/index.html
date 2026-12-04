@@ -34,7 +34,7 @@
     <form id="edit-form">
       <h2 id="editor-heading"></h2>
       <label id="series-scope-field" hidden>Änderung gilt für <select name="seriesScope">
-        <option value="single">Nur diesen Termin</option><option value="series">Ganze Serie</option>
+        <option value="single">Nur diesen Termin</option><option value="following">Diesen und folgende</option><option value="series">Ganze Serie</option>
       </select></label>
       <label id="title-field">Titel <input name="title" maxlength="160" required></label>
       <label id="batch-titles-field" hidden><span id="batch-titles-label"></span><textarea name="batchTitles" rows="4" disabled></textarea></label>
@@ -60,6 +60,7 @@
       </details>
       <p class="time" id="edit-progress" role="status"></p>
       <p class="form-error" id="edit-error" role="alert"></p>
+      <div id="conflict-comparison" hidden></div>
       <div id="conflict-actions" class="toolbar" hidden>
         <button type="button" id="conflict-reload">Aktuelle Version laden</button>
         <button type="button" id="conflict-overwrite">Meine Änderungen speichern</button>

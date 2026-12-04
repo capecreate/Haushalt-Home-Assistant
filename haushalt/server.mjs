@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { mkdir, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { dispatchReminders, reminderTargets, sendPush } from './push-reminders.mjs';
+import { dispatchReminders, reminderTargets, sendPush, pushStatus } from './push-reminders.mjs';
 import { createStore } from './store.mjs';
 import { refreshSchoolHolidays } from './school-holidays.mjs';
 import { normalizeHousehold, paymentsPerYear, validAttachments, maxAttachmentBytes, maxAttachments } from './public/model.mjs';
@@ -93,6 +93,8 @@ function validEntry(entry, kind, existing) {
   if (kind === 'calendar') {
     if (!date(entry.date)) return false;
     if (entry.excludedDates !== undefined && (!Array.isArray(entry.excludedDates) || !entry.excludedDates.every(date))) return false;
+    if (entry.originalDate !== undefined && !date(entry.originalDate)) return false;
+    if (entry.reminderSourceId !== undefined && (typeof entry.reminderSourceId !== 'string' || entry.reminderSourceId.length > 100)) return false;
     if (entry.seriesId !== undefined && (typeof entry.seriesId !== 'string' || entry.seriesId === entry.id)) return false;
   }
   if (kind === 'tasks' && entry.date && !date(entry.date)) return false;
@@ -132,7 +134,7 @@ function responseState(current, profile) {
   if (!current) return null;
   const data = normalizeHousehold(current.data);
   return profile
-    ? { revision: current.revision, data: isolateReminders(data, profile), profile, profileLabels, pushEnabled: Boolean(pushTargets[profile]), csrfToken: csrfTokens[profile] }
+    ? { revision: current.revision, data: isolateReminders(data, profile), profile, profileLabels, pushStatus: pushStatus(options, profile), lastPush: store.readPushResult(profile), csrfToken: csrfTokens[profile] }
     : { revision: current.revision, data };
 }
 
@@ -226,7 +228,8 @@ createServer(async (request, response) => {
         return;
       }
       const accepted = await sendPush(pushTargets[profile], 'Push-Test');
-      json(response, accepted ? 200 : 502, null);
+      store.recordPushResult(profile, accepted, now, 'test');
+      json(response, accepted ? 200 : 502, { lastPush: store.readPushResult(profile) });
       return;
     }
     const attachmentPath = /^\/api\/attachments(?:\/([a-f0-9]{64}))?$/.exec(path);
