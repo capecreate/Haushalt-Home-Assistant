@@ -1,4 +1,5 @@
 import { publicDatesOn } from './public-dates.mjs';
+import { birthdayAge, birthdayDate } from './model.mjs';
 import { dateKey, shiftDay, occursOn, calendarEntriesOn, validCalendarEndTime, setReminder, normalizeHousehold, euroCents, fixedCostTotals, batchTitles, maxAttachmentBytes, maxAttachments, validAttachments, mergeIndependentEntries, changeSeriesOccurrence, changeSeriesFrom, changedEditorFields } from './model.mjs';
 
 const $ = selector => document.querySelector(selector);
@@ -349,19 +350,28 @@ function openEditor(kind, item, occurrenceDay, birthday = Boolean(item?.birthday
   form.elements.amount.required = isCost;
   form.elements.amount.value = isCost && item ? (item.amountCents / 100).toFixed(2).replace('.', ',') : '';
   form.elements.frequency.value = item?.frequency ?? 'monthly';
-  $('#notes-field').hidden = !isDish && !isEvent && !isTask;
+  $('#notes-field').hidden = birthday || (!isDish && !isEvent && !isTask);
   $('#notes-label').textContent = isDish ? 'Notizen und Zubereitung' : 'Notizen';
-  $('#attachments-field').hidden = !isEvent && !isTask;
-  form.elements.files.disabled = !isEvent && !isTask;
+  $('#attachments-field').hidden = birthday || (!isEvent && !isTask);
+  form.elements.files.disabled = $('#attachments-field').hidden;
   showAttachments();
   form.elements.notes.value = item?.notes ?? '';
   form.elements.listId.replaceChildren(...data.taskLists.map(list => new Option(list.title, list.id)));
   form.elements.listId.value = item?.listId ?? selectedList ?? data.taskLists[0].id;
-  $('#date-field').hidden = !isEvent && !isTask;
+  $('#date-field').hidden = birthday || (!isEvent && !isTask);
   $('#person-field').hidden = !isEvent && !isTask && !isCost;
   $('#task-reminder-field').hidden = !isTask;
-  $('#date-label').textContent = birthday ? 'Geburtsdatum' : isTask ? 'Fällig am' : 'Datum';
-  form.elements.date.required = isEvent;
+  $('#date-label').textContent = isTask ? 'Fällig am' : 'Datum';
+  form.elements.date.required = isEvent && !birthday;
+  $('#birth-day-field').hidden = $('#birth-month-field').hidden = $('#birth-year-field').hidden = !birthday;
+  const [, month, day] = (item?.date || selected).split('-');
+  for (const [field, value] of Object.entries({ birthDay: day, birthMonth: month, birthYear: item?.birthYear ?? '' })) {
+    const input = form.elements[field];
+    input.disabled = !birthday;
+    input.required = birthday && field !== 'birthYear';
+    input.value = birthday ? value : '';
+  }
+  form.elements.birthYear.max = today.slice(0, 4);
   for (const field of ['title', 'date', 'time', 'endTime', 'repeat', 'until', 'person']) {
     form.elements[field].value = item?.[field] ?? (field === 'date' && isEvent ? selected : field === 'person' ? 'shared' : '');
   }
@@ -384,7 +394,7 @@ function showConflict(original, pending, latest) {
     panel.append(element('p', '', !latest ? 'Der gespeicherte Eintrag wurde inzwischen gelöscht.' : 'Deine Aktion würde den inzwischen geänderten Eintrag löschen.'));
     return;
   }
-  const names = { title: 'Titel', date: 'Datum', time: 'Von', endTime: 'Bis', person: 'Person', notes: 'Notizen',
+  const names = { title: 'Titel', date: 'Datum', birthYear: 'Geburtsjahr', time: 'Von', endTime: 'Bis', person: 'Person', notes: 'Notizen',
     repeat: 'Wiederholung', until: 'Serienende', reminders: 'Erinnerung', attachments: 'Anhänge',
     listId: 'Aufgabenliste', amountCents: 'Betrag', frequency: 'Zahlungsrhythmus', excludedDates: 'Ausnahmen' };
   const display = (field, entry) => {
@@ -498,7 +508,15 @@ form.addEventListener('submit', async event => {
     Object.assign(entry, { date: values.date, time: values.time, person: values.person, repeat: values.repeat, until: values.repeat ? values.until : '' });
     if (values.endTime && !draft.birthday) entry.endTime = values.endTime;
     else delete entry.endTime;
-    if (draft.birthday) Object.assign(entry, { birthday: true, time: '', repeat: 'yearly', until: '' });
+    if (draft.birthday) {
+      const date = birthdayDate(values.birthDay, values.birthMonth, values.birthYear.padStart(values.birthYear ? 4 : 0, '0'));
+      if (!date || (values.birthYear && date > today)) {
+        $('#edit-error').textContent = 'Gib ein gültiges Geburtsdatum ein. Mit Geburtsjahr darf es nicht in der Zukunft liegen.';
+        form.elements.birthDay.focus();
+        return;
+      }
+      Object.assign(entry, { birthday: true, birthYear: values.birthYear ? Number(values.birthYear) : null, date, time: '', repeat: 'yearly', until: '' });
+    }
     entry = setReminder(entry, $('#profile').value, values.reminder);
   }
   if (kind === 'tasks') {
@@ -514,8 +532,8 @@ form.addEventListener('submit', async event => {
     }
     Object.assign(entry, { amountCents, frequency: values.frequency, person: values.person });
   }
-  if (kind === 'dishes' || kind === 'calendar' || kind === 'tasks') entry.notes = values.notes.trim();
-  if (kind === 'calendar' || kind === 'tasks') {
+  if (!draft.birthday && (kind === 'dishes' || kind === 'calendar' || kind === 'tasks')) entry.notes = values.notes.trim();
+  if (!draft.birthday && (kind === 'calendar' || kind === 'tasks')) {
     const files = [...draft.pendingFiles];
     const submit = form.querySelector('button[type=submit]');
     const cancel = $('#cancel');
@@ -612,14 +630,17 @@ function itemRow(kind, item, day) {
   const detail = button(kind === 'shopping' ? 'Bearbeiten' : item.title, () => openEditor(kind, item, day), 'item-title');
   detail.setAttribute('aria-label', item.title + ' bearbeiten');
   row.append(detail);
-  if (item.birthday) row.append(element('span', 'badge birthday', 'Geburtstag'));
+  if (item.birthday) {
+    const age = birthdayAge(item, day);
+    row.append(element('span', 'badge birthday', age === null ? 'Geburtstag' : 'Geburtstag · ' + age + (age === 1 ? ' Jahr' : ' Jahre')));
+  }
   if (kind === 'tasks' && view === 'today') {
     row.append(element('span', 'time', data.taskLists.find(list => list.id === item.listId)?.title));
   }
   if (item.person) row.append(element('span', 'badge ' + item.person, people[item.person]));
   if (kind === 'tasks' && item.date) row.append(element('span', 'time', format(item.date, { day: 'numeric', month: 'short' })));
   if (item.reminders?.[$('#profile').value]) row.append(element('span', 'time', 'Erinnerung'));
-  if (kind === 'calendar' || kind === 'tasks') {
+  if (!item.birthday && (kind === 'calendar' || kind === 'tasks')) {
     const count = item.attachments?.length ?? 0;
     const extras = [item.notes && 'Notiz', count === 1 ? '1 Anhang' : count > 1 ? count + ' Anhänge' : ''].filter(Boolean);
     if (extras.length) row.append(element('span', 'time entry-extras', extras.join(' · ')));

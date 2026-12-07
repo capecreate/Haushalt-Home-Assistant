@@ -95,6 +95,10 @@ function validEntry(entry, kind, existing) {
     if (!validCalendarEndTime(entry.time, entry.endTime)) return false;
     if (entry.birthday !== undefined && typeof entry.birthday !== 'boolean') return false;
     if (entry.birthday && (entry.time || entry.repeat !== 'yearly' || entry.until)) return false;
+    if (entry.birthYear !== undefined && (!entry.birthday || (entry.birthYear === null
+      ? !entry.date.startsWith('0004-')
+      : !Number.isInteger(entry.birthYear) || entry.birthYear < 1 || entry.birthYear !== Number(entry.date.slice(0, 4))
+        || entry.date > new Date().toISOString().slice(0, 10)))) return false;
     if (entry.excludedDates !== undefined && (!Array.isArray(entry.excludedDates) || !entry.excludedDates.every(date))) return false;
     if (entry.originalDate !== undefined && !date(entry.originalDate)) return false;
     if (entry.reminderSourceId !== undefined && (typeof entry.reminderSourceId !== 'string' || entry.reminderSourceId.length > 100)) return false;

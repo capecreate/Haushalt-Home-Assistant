@@ -41,6 +41,17 @@ export function validCalendarEndTime(time, endTime) {
     && typeof endTime === 'string' && clockTime.test(endTime) && endTime > time;
 }
 
+export function birthdayDate(day, month, year) {
+  const date = [(year || '0004'), month.padStart(2, '0'), day.padStart(2, '0')].join('-');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || (year && year < '0001')) return null;
+  const parsed = new Date(date);
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === date ? date : null;
+}
+
+export function birthdayAge(entry, day) {
+  return entry.birthday && entry.birthYear && day ? Number(day.slice(0, 4)) - entry.birthYear : null;
+}
+
 export function normalizeHousehold(data) {
   const taskLists = data.taskLists ?? [{ id: 'household', title: 'Haushalt' }];
   return {

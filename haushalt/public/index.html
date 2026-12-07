@@ -39,6 +39,9 @@
       <label id="title-field">Titel <input name="title" maxlength="160" required></label>
       <label id="batch-titles-field" hidden><span id="batch-titles-label"></span><textarea name="batchTitles" rows="4" disabled></textarea></label>
       <label id="date-field"><span id="date-label">Datum</span><input name="date" type="date"></label>
+      <label id="birth-day-field" hidden>Geburtstag (Tag) <input name="birthDay" type="number" min="1" max="31" inputmode="numeric" disabled></label>
+      <label id="birth-month-field" hidden>Geburtsmonat <input name="birthMonth" type="number" min="1" max="12" inputmode="numeric" disabled></label>
+      <label id="birth-year-field" hidden>Geburtsjahr (optional) <input name="birthYear" type="number" min="1" inputmode="numeric" disabled></label>
       <label id="time-field">Von <input name="time" type="time"></label>
       <label id="end-time-field">Bis <input name="endTime" type="time"></label>
       <label id="person-field">Person <select name="person"><option value="shared">Gemeinsam</option><option value="andi">Person 1</option><option value="elli">Person 2</option></select></label>
