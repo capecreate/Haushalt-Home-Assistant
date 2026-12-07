@@ -60,6 +60,12 @@ summary { cursor: pointer; padding: .65rem 0; }
 dialog { width: min(30rem, calc(100% - 2rem)); max-height: 90dvh; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: inherit; padding: 1.2rem; }
 dialog::backdrop { background: #132d25a0; }
 dialog form { display: grid; gap: .7rem; }
+#edit-form { grid-template-columns: minmax(0, 1fr); min-width: 0; overflow-wrap: anywhere; }
+#edit-form > *, #edit-form :is(input, select, textarea) { min-width: 0; max-width: 100%; }
+#edit-form :is(input, select, textarea) { width: 100%; }
+#edit-form input::-webkit-date-and-time-value { min-width: 0; text-align: start; }
+#edit-form input[type=file] { text-overflow: ellipsis; }
+#edit-form .attachment-row button { max-width: 100%; }
 .actions { justify-content: flex-end; }
 .danger, .form-error { color: #8d2929; }
 .form-error:empty { display: none; }
