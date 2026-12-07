@@ -354,7 +354,7 @@ function openEditor(kind, item, occurrenceDay, birthday = Boolean(item?.birthday
     : nouns[kind] + (item ? ' bearbeiten' : ' hinzufügen');
   $('#time-field').hidden = !isEvent || birthday;
   $('#end-time-field').hidden = !isEvent || birthday;
-  $('#repeat-options').hidden = !isEvent;
+  $('#repeat-options').hidden = !isEvent && !isTask;
   $('#reminder-options').hidden = !isEvent && !isTask;
   $('#reminder-field').hidden = !isEvent;
   $('#repeat-options').open = Boolean(item?.repeat);
@@ -447,7 +447,7 @@ function updateSeriesScope() {
   const single = singleOccurrence(editing);
   const following = followingOccurrences(editing);
   if (item?.repeat) form.elements.date.value = single || following ? occurrenceDay : item.date;
-  $('#repeat-options').hidden = kind !== 'calendar' || birthday || Boolean(single);
+  $('#repeat-options').hidden = (kind !== 'calendar' && kind !== 'tasks') || birthday || Boolean(single);
   $('#remove').textContent = birthday ? 'Geburtstag löschen' : item?.repeat ? (single ? 'Nur diesen Termin löschen' : following ? 'Diesen und folgende löschen' : 'Serie löschen') : 'Löschen';
 }
 
@@ -471,7 +471,7 @@ $('#conflict-overwrite').addEventListener('click', () => {
   conflict.retry();
 });
 
-form.elements.repeat.addEventListener('change', () => { $('#until-field').hidden = !form.elements.repeat.value; });
+form.elements.repeat.addEventListener('change', () => { $('#until-field').hidden = editing.kind !== 'calendar' || !form.elements.repeat.value; });
 editor.addEventListener('cancel', event => { if (editing?.uploading) event.preventDefault(); });
 $('#cancel').addEventListener('click', () => editor.close());
 async function removeEntry() {
@@ -537,7 +537,12 @@ form.addEventListener('submit', async event => {
     entry = setReminder(entry, $('#profile').value, values.reminder);
   }
   if (kind === 'tasks') {
-    Object.assign(entry, { date: values.date, person: values.person, listId: values.listId });
+    if (values.repeat && !values.date) {
+      $('#edit-error').textContent = 'Wähle ein Fälligkeitsdatum für die Wiederholung.';
+      form.elements.date.focus();
+      return;
+    }
+    Object.assign(entry, { date: values.date, person: values.person, listId: values.listId, repeat: values.repeat });
     entry = setReminder(entry, $('#profile').value, values.taskReminder);
   }
   if (kind === 'costs') {
@@ -632,6 +637,11 @@ function itemRow(kind, item, day) {
       render();
       const remaining = [...$('#view').querySelectorAll('input[type=checkbox]')];
       (remaining.find(input => input.dataset.itemId === (item.done ? item.id : nextId)) ?? $('#view summary') ?? remaining.at(-1) ?? $('.quick input') ?? $('#heading')).focus();
+      const next = kind === 'tasks' && !item.done && item.repeat && data.tasks.find(task => task.id === item.id && task.date !== item.date && !task.done);
+      if (next) {
+        announce('Abgehakt. Nächste Fälligkeit am ' + format(next.date, { dateStyle: 'medium' }) + '.');
+        return;
+      }
       announce(item.done ? 'Wieder offen.' : 'Abgehakt.', async () => {
         if (await update(Boolean(item.done))) { render(); announce('Änderung rückgängig gemacht.'); }
       });
@@ -660,6 +670,10 @@ function itemRow(kind, item, day) {
   }
   if (item.person && !item.birthday) (taskContent ?? row).append(element('span', 'badge ' + item.person, people[item.person]));
   if (kind === 'tasks' && item.date) taskMeta.append(element('span', 'time', format(item.date, { day: 'numeric', month: 'short' })));
+  if (kind === 'tasks' && item.repeat) {
+    const cadence = { daily: 'Täglich', weekly: 'Wöchentlich', monthly: 'Monatlich', yearly: 'Jährlich' };
+    taskMeta.append(element('span', 'time', cadence[item.repeat]));
+  }
   if (item.reminders?.[$('#profile').value]) (taskMeta ?? row).append(element('span', 'time', 'Erinnerung'));
   if (!item.birthday && (kind === 'calendar' || kind === 'tasks')) {
     const count = item.attachments?.length ?? 0;
@@ -811,7 +825,14 @@ function calendarView() {
   const agenda = element(narrow ? 'dialog' : 'section', narrow ? 'calendar-day-sheet' : 'card calendar-day-panel');
   agenda.setAttribute('aria-labelledby', 'calendar-day-heading');
   const header = element('div', 'calendar-day-header');
-  const heading = element('h2', '', format(selected, { dateStyle: 'full' }));
+  const heading = element('h2', 'calendar-day-date', '');
+  const dayNumber = element('span', 'calendar-day-number', format(selected, { day: 'numeric' }));
+  dayNumber.setAttribute('aria-hidden', 'true');
+  const dateText = element('span', 'calendar-day-date-copy');
+  dateText.append(element('strong', '', format(selected, { weekday: 'long' })),
+    element('span', '', format(selected, { day: 'numeric', month: 'long', year: 'numeric' })));
+  if (selected === today) dateText.append(element('span', 'calendar-day-today', 'Heute'));
+  heading.append(dayNumber, dateText);
   heading.id = 'calendar-day-heading';
   heading.tabIndex = -1;
   const actions = element('div', 'toolbar');

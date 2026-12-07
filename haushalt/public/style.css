@@ -99,6 +99,12 @@ textarea { min-width: 0; max-width: 100%; padding: .55rem .7rem; font: inherit; 
 dialog details { border-top: 1px solid var(--line); }
 dialog details label + label { margin-top: .55rem; }
 dialog summary { font-weight: 600; }
+dialog .editor-option { border: 1px solid var(--line); border-radius: .75rem; background: var(--surface-tint); padding-inline: .75rem; }
+.editor-option summary { display: flex; align-items: center; justify-content: space-between; gap: .5rem; min-height: 2.75rem; list-style: none; }
+.editor-option summary::-webkit-details-marker { display: none; }
+.editor-option summary::after { content: '+'; color: var(--accent); font-size: 1.15rem; line-height: 1; }
+.editor-option[open] summary::after { content: '−'; }
+.editor-option[open] { padding-bottom: .75rem; }
 .task-lists { min-width: 0; max-width: 100%; }
 .task-list-group {
   display: grid;
@@ -301,6 +307,11 @@ label.calendar-toggle { display: inline-flex; align-items: center; gap: .3rem; m
 }
 .calendar-day-header { display: grid; gap: .55rem; }
 .calendar-day-header h2 { margin: 0; overflow-wrap: anywhere; }
+.calendar-day-date { display: flex; align-items: center; gap: .7rem; }
+.calendar-day-number { display: grid; place-items: center; flex: 0 0 2.85rem; min-height: 2.85rem; border-radius: .8rem; background: var(--accent); color: white; font-size: 1.35rem; }
+.calendar-day-date-copy { display: grid; gap: .15rem; }
+.calendar-day-date-copy > span { color: var(--muted); font-size: .85rem; font-weight: 500; }
+.calendar-day-date-copy > .calendar-day-today { color: var(--accent); font-weight: 700; }
 .calendar-day-header > .toolbar { justify-content: space-between; align-items: start; }
 .calendar-day-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .calendar-day-sheet .notice { position: static; max-width: none; flex-shrink: 0; }

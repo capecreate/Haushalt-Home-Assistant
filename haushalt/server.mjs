@@ -8,7 +8,7 @@ import { refreshSchoolHolidays } from './school-holidays.mjs';
 import { normalizeHousehold, paymentsPerYear, validAttachments, maxAttachmentBytes, maxAttachments, validCalendarEndTime } from './public/model.mjs';
 
 import { ingressProfile, isolateReminders, mergeReminders } from './ingress.mjs';
-import { retainRecentCompleted } from './public/model.mjs';
+import { advanceRecurringTask, dateKey, retainRecentCompleted } from './public/model.mjs';
 
 const ingress = process.env.HAUSHALT_INGRESS === '1';
 const options = ingress ? JSON.parse(await readFile('/data/options.json', 'utf8')) : {};
@@ -120,6 +120,7 @@ function validEntry(entry, kind, existing) {
   if (kind === 'tasks' && entry.date && !date(entry.date)) return false;
   if (entry.time && !/^([01]\d|2[0-3]):[0-5]\d$/.test(entry.time)) return false;
   if (entry.repeat && !['daily', 'weekly', 'monthly', 'yearly'].includes(entry.repeat)) return false;
+  if (kind === 'tasks' && entry.repeat && !date(entry.date)) return false;
   if (entry.until && (!date(entry.until) || entry.until < entry.date)) return false;
   return entry.reminders === undefined || (entry.reminders && typeof entry.reminders === 'object'
     && !Array.isArray(entry.reminders) && Object.entries(entry.reminders).every(([person, value]) => {
@@ -219,9 +220,12 @@ async function serveState(request, response, profile) {
   }
   const data = normalizeHousehold(Object.fromEntries(kinds.map(kind => [kind, input.data[kind]])));
   const previous = current && normalizeHousehold(current.data);
-  data.shopping = retainRecentCompleted(data.shopping, previous?.shopping);
-  data.tasks = retainRecentCompleted(data.tasks, previous?.tasks, taskListOf);
-  const next = store.write(input.revision, profile ? mergeReminders(data, current.data, profile) : data);
+  const merged = profile ? mergeReminders(data, current.data, profile) : data;
+  const today = dateKey(new Date());
+  const completed = new Set(previous?.tasks.filter(task => task.done).map(task => task.id));
+  merged.shopping = retainRecentCompleted(merged.shopping, previous?.shopping);
+  merged.tasks = retainRecentCompleted(merged.tasks.map(task => completed.has(task.id) ? task : advanceRecurringTask(task, today)), previous?.tasks, taskListOf);
+  const next = store.write(input.revision, merged);
   return json(response, next ? 200 : 409, responseState(next, profile));
 }
 

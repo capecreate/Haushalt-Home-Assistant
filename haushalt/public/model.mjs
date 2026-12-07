@@ -29,6 +29,21 @@ export function setReminder(item, person, value) {
   return { ...item, reminders };
 }
 
+export function advanceRecurringTask(task, today) {
+  if (!task.done || !task.repeat || !task.date) return task;
+  const start = task.date > today ? task.date : today;
+  for (let offset = 1; offset <= 8 * 366; offset++) {
+    const date = shiftDay(start, offset);
+    if (date.length !== 10 || (task.until && date > task.until)) break;
+    if (!occursOn(task, date)) continue;
+    const days = (Date.parse(date) - Date.parse(task.date)) / 86400000;
+    const reminders = Object.fromEntries(Object.entries(task.reminders ?? {}).map(([person, value]) =>
+      [person, shiftDay(value.slice(0, 10), days) + value.slice(10)]));
+    return { ...task, date, done: false, reminders };
+  }
+  return task;
+}
+
 export function calendarEntriesOn(entries, day, showBirthdays) {
   return entries.filter(item => (showBirthdays || !item.birthday) && occursOn(item, day))
     .sort((a, b) => (a.time || '').localeCompare(b.time || ''));
