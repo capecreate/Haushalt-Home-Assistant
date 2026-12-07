@@ -70,10 +70,13 @@ document.addEventListener('click', event => {
 adaptNavigation();
 
 const compactCalendar = matchMedia('(max-width: 699px)');
-compactCalendar.addEventListener('change', () => { if (view === 'calendar' && revision) render(); });
+const narrowCalendar = matchMedia('(max-width: 899px)');
+for (const viewport of [compactCalendar, narrowCalendar]) {
+  viewport.addEventListener('change', () => { if (view === 'calendar' && revision && !editor.open) render(); });
+}
 let monthView = true;
 let calendarMonth = today;
-let calendarReturnScroll;
+let calendarDayOpen = false;
 let showSchoolVacations = false;
 let showHolidays = true;
 let showBirthdays = true;
@@ -484,7 +487,7 @@ async function removeEntry() {
   }
   editor.close();
   render();
-  $('#heading').focus();
+  ($('#calendar-day-heading') ?? $('#heading')).focus({ preventScroll: true });
   announce('Eintrag gelöscht.', async () => {
     const restored = mergeIndependentEntries(next, previous, data[kind]);
     if (restored && await save(kind, restored)) { render(); announce('Eintrag wiederhergestellt.'); }
@@ -593,14 +596,14 @@ form.addEventListener('submit', async event => {
     return;
   }
   if (kind === 'calendar' && !draft.birthday && (!item || single || following)) {
-    if (calendarReturnScroll === undefined && selected.slice(0, 7) !== entry.date.slice(0, 7)) calendarMonth = entry.date;
+    if (selected.slice(0, 7) !== entry.date.slice(0, 7)) calendarMonth = entry.date;
     selected = entry.date;
   }
   if (kind === 'taskLists') selectedList = entry.id;
   if (batch && kind === 'tasks') selectedList = entry.listId;
   editor.close();
   render();
-  $('#heading').focus();
+  ($('#calendar-day-heading') ?? $('#heading')).focus({ preventScroll: true });
   announce(batch && added.length > 1 ? added.length + ' ' + batchLabels[kind] + ' hinzugefügt.' : 'Gespeichert.');
 });
 
@@ -686,7 +689,6 @@ function calendarView() {
   panel.classList.add('calendar-card');
   const toolbar = element('div', 'toolbar');
   const navigate = direction => {
-    calendarReturnScroll = undefined;
     if (monthView) {
       const date = new Date(calendarMonth + 'T12:00:00');
       date.setDate(1);
@@ -701,7 +703,7 @@ function calendarView() {
   navigation.setAttribute('aria-label', 'Zeitraum wechseln');
   const controls = [
     ['previous', 'Zurück', '←', () => navigate(-1)],
-    ['today', 'Heute', '', () => { selected = calendarMonth = today; calendarReturnScroll = undefined; render(); }],
+    ['today', 'Heute', '', () => { selected = calendarMonth = today; render(); }],
     ['next', 'Weiter', '→', () => navigate(1)],
   ];
   for (const [id, label, icon, action] of controls) {
@@ -719,7 +721,6 @@ function calendarView() {
   const viewSwitch = button(monthView ? 'Woche anzeigen' : 'Monat anzeigen', () => {
     monthView = !monthView;
     calendarMonth = selected;
-    calendarReturnScroll = undefined;
     render();
     $('#calendar-view-switch').focus();
   }, 'calendar-view-switch');
@@ -768,10 +769,10 @@ function calendarView() {
     const day = shiftDay(base, index - weekday);
     const entries = eventsOn(day);
     const cell = button('', () => {
-      calendarReturnScroll = window.scrollY;
       selected = day;
+      calendarDayOpen = true;
       render();
-      $('#add-calendar-event').focus();
+      $('#calendar-day-heading')?.focus({ preventScroll: true });
     }, 'day');
     cell.setAttribute('aria-label', format(day, { dateStyle: 'full' }) + ', ' + entries.length + (entries.length === 1 ? ' Eintrag' : ' Einträge'));
     if (monthView && day.slice(0, 7) !== base.slice(0, 7)) cell.classList.add('outside-month');
@@ -797,29 +798,36 @@ function calendarView() {
     grid.append(cell);
   }
   panel.append(grid, legend);
-  const agenda = card(format(selected, { dateStyle: 'full' }));
-  const addEvent = button('Termin hinzufügen', () => openEditor('calendar'), 'primary');
-  addEvent.id = 'add-calendar-event';
-  const dayActions = element('div', 'toolbar calendar-day-actions');
-  dayActions.append(addEvent, button('Geburtstag hinzufügen', () => openEditor('calendar', undefined, undefined, true)), button(monthView ? '↑ Zum Monatsraster' : '↑ Zum Wochenraster', () => {
-    const day = $('.day[data-day="' + selected + '"]') ?? $('#calendar-view-switch');
-    if (calendarReturnScroll === undefined) day.focus();
-    else { day.focus({ preventScroll: true }); window.scrollTo(0, calendarReturnScroll); }
-  }));
-  agenda.append(dayActions);
-  list(agenda, 'calendar', eventsOn(selected), 'Keine Termine an diesem Tag.', selected);
-  if (compact && !monthView) {
-    for (let offset = 1; offset <= 6; offset++) {
-      const day = shiftDay(selected, offset);
-      const entries = eventsOn(day);
-      if (!entries.length) continue;
-      const group = element('section', 'agenda-day');
-      group.append(element('h3', '', format(day, { weekday: 'long', day: 'numeric', month: 'long' })));
-      list(group, 'calendar', entries, '', day);
-      agenda.append(group);
-    }
+  wrapper.append(panel);
+  const narrow = narrowCalendar.matches;
+  if (narrow && !calendarDayOpen) return wrapper;
+  const agenda = element(narrow ? 'dialog' : 'section', narrow ? 'calendar-day-sheet' : 'card calendar-day-panel');
+  agenda.setAttribute('aria-labelledby', 'calendar-day-heading');
+  const header = element('div', 'calendar-day-header');
+  const heading = element('h2', '', format(selected, { dateStyle: 'full' }));
+  heading.id = 'calendar-day-heading';
+  heading.tabIndex = -1;
+  const actions = element('div', 'toolbar');
+  const choices = element('details', 'calendar-entry-choices');
+  choices.append(element('summary', '', '+ Eintrag'),
+    button('Termin', () => openEditor('calendar')),
+    button('Geburtstag', () => openEditor('calendar', undefined, undefined, true)));
+  actions.append(choices);
+  if (narrow) {
+    const close = () => {
+      calendarDayOpen = false;
+      agenda.close();
+      render();
+      ($('.day[data-day="' + selected + '"]') ?? $('#calendar-view-switch'))?.focus({ preventScroll: true });
+    };
+    actions.append(button('Schließen', close));
+    agenda.addEventListener('cancel', event => { event.preventDefault(); close(); });
   }
-  wrapper.append(panel, agenda);
+  header.append(heading, actions);
+  const body = element('div', 'calendar-day-body');
+  list(body, 'calendar', eventsOn(selected), 'Keine Einträge an diesem Tag.', selected);
+  agenda.append(header, body);
+  wrapper.append(agenda);
   return wrapper;
 }
 
@@ -1117,7 +1125,14 @@ function render() {
     else node.removeAttribute('aria-current');
   }
   const content = view === 'today' ? todayView() : view === 'calendar' ? calendarView() : view === 'dishes' ? dishesView() : view === 'costs' ? costsView() : listView(view);
+  const notice = $('.notice');
+  document.body.append(notice);
   $('#view').replaceChildren(content);
+  const sheet = $('.calendar-day-sheet');
+  if (sheet) {
+    sheet.append(notice);
+    sheet.showModal();
+  }
 }
 
 async function updatePushStatus() {
@@ -1133,6 +1148,7 @@ async function updatePushStatus() {
 }
 
 function changeView(next) {
+  if (next !== 'calendar') calendarDayOpen = false;
   view = next;
   if (next === 'today' && pushStatus) void updatePushStatus();
   setMoreNavigation(false);
