@@ -68,6 +68,19 @@ dialog form { display: grid; gap: .7rem; }
 #edit-form { grid-template-columns: minmax(0, 1fr); min-width: 0; overflow-wrap: anywhere; }
 #edit-form > *, #edit-form :is(input, select, textarea) { min-width: 0; max-width: 100%; }
 #edit-form :is(input, select, textarea) { width: 100%; }
+#edit-form label { grid-template-columns: minmax(0, 1fr); }
+#edit-form input:is([type=date], [type=datetime-local], [type=time]) {
+  display: block;
+  justify-self: stretch;
+  margin: 0;
+  box-sizing: border-box;
+}
+@supports (-webkit-touch-callout: none) {
+  #edit-form input:is([type=date], [type=datetime-local], [type=time]) {
+    -webkit-appearance: none;
+    appearance: none;
+  }
+}
 #edit-form input::-webkit-date-and-time-value { min-width: 0; text-align: start; }
 #edit-form input[type=file] { text-overflow: ellipsis; }
 #edit-form .attachment-row button { max-width: 100%; }
