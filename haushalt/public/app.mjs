@@ -829,6 +829,14 @@ function calendarView() {
     };
     actions.append(button('Schließen', close));
     agenda.addEventListener('cancel', event => { event.preventDefault(); close(); });
+    const aboveSheet = event => event.target === agenda && event.clientY < agenda.getBoundingClientRect().top;
+    let startedAboveSheet = false;
+    agenda.addEventListener('pointerdown', event => { startedAboveSheet = aboveSheet(event); });
+    agenda.addEventListener('pointercancel', () => { startedAboveSheet = false; });
+    agenda.addEventListener('click', event => {
+      if (startedAboveSheet && aboveSheet(event)) close();
+      startedAboveSheet = false;
+    });
   }
   header.append(heading, actions);
   const body = element('div', 'calendar-day-body');
