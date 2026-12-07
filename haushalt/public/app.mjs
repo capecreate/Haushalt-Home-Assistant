@@ -615,6 +615,9 @@ function card(title) {
 
 function itemRow(kind, item, day) {
   const row = element('div', 'row');
+  const taskContent = kind === 'tasks' ? element('div', 'task-content') : null;
+  const taskMeta = taskContent && element('div', 'task-meta');
+  if (taskContent) row.classList.add('task-row');
   if (kind === 'tasks' || kind === 'shopping') {
     const checkbox = element('input');
     checkbox.type = 'checkbox';
@@ -647,21 +650,25 @@ function itemRow(kind, item, day) {
   }
   const detail = button(kind === 'shopping' ? 'Bearbeiten' : item.title, () => openEditor(kind, item, day), 'item-title');
   detail.setAttribute('aria-label', item.title + ' bearbeiten');
-  row.append(detail);
+  (taskContent ?? row).append(detail);
   if (item.birthday) {
     const age = birthdayAge(item, day);
     row.append(element('span', 'badge birthday', age === null ? 'Geburtstag' : 'Geburtstag · ' + age + (age === 1 ? ' Jahr' : ' Jahre')));
   }
   if (kind === 'tasks' && view === 'today') {
-    row.append(element('span', 'time', data.taskLists.find(list => list.id === item.listId)?.title));
+    taskMeta.append(element('span', 'time', data.taskLists.find(list => list.id === item.listId)?.title));
   }
-  if (item.person && !item.birthday) row.append(element('span', 'badge ' + item.person, people[item.person]));
-  if (kind === 'tasks' && item.date) row.append(element('span', 'time', format(item.date, { day: 'numeric', month: 'short' })));
-  if (item.reminders?.[$('#profile').value]) row.append(element('span', 'time', 'Erinnerung'));
+  if (item.person && !item.birthday) (taskContent ?? row).append(element('span', 'badge ' + item.person, people[item.person]));
+  if (kind === 'tasks' && item.date) taskMeta.append(element('span', 'time', format(item.date, { day: 'numeric', month: 'short' })));
+  if (item.reminders?.[$('#profile').value]) (taskMeta ?? row).append(element('span', 'time', 'Erinnerung'));
   if (!item.birthday && (kind === 'calendar' || kind === 'tasks')) {
     const count = item.attachments?.length ?? 0;
     const extras = [item.notes && 'Notiz', count === 1 ? '1 Anhang' : count > 1 ? count + ' Anhänge' : ''].filter(Boolean);
-    if (extras.length) row.append(element('span', 'time entry-extras', extras.join(' · ')));
+    if (extras.length) (taskMeta ?? row).append(element('span', 'time entry-extras', extras.join(' · ')));
+  }
+  if (taskContent) {
+    if (taskMeta.childElementCount) taskContent.append(taskMeta);
+    row.append(taskContent);
   }
   return row;
 }
