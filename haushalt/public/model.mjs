@@ -83,12 +83,13 @@ export function euroCents(value) {
 }
 
 export function fixedCostTotals(costs) {
-  const totals = { andi: 0, elli: 0, shared: 0, total: 0 };
+  const totals = { andi: 0, elli: 0, shared: 0, total: 0, budget: 0 };
   for (const cost of costs) {
     const annual = cost.amountCents * paymentsPerYear[cost.frequency];
     totals[cost.person] += annual;
-    totals.total += annual;
+    if (cost.contribution) totals.budget += annual;
   }
+  totals.total = totals.andi + totals.elli;
   return totals;
 }
 

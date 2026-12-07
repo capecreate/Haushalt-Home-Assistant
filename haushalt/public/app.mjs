@@ -8,6 +8,7 @@ const today = dateKey(new Date());
 const batchLabels = { tasks: 'Aufgaben', dishes: 'Gerichte', shopping: 'Artikel' };
 const labels = { today: 'Heute', calendar: 'Kalender', tasks: 'Aufgaben', shopping: 'Einkauf', dishes: 'Gerichte', costs: 'Fixkosten' };
 const people = { andi: 'Person 1', elli: 'Person 2', shared: 'Gemeinsam' };
+const costLabel = key => key === 'shared' ? 'Haushaltskonto' : key === 'total' ? 'Gesamtkosten' : people[key];
 const publicLabels = { holiday: 'Feiertag', vacation: 'Schulferien OÖ' };
 const calendarChipLabels = { holiday: 'Feiertag', vacation: 'Ferien' };
 const storageKey = 'haushalt-v1';
@@ -319,9 +320,9 @@ async function uploadAttachment(file) {
   return { name: file.name, id };
 }
 
-function openEditor(kind, item, occurrenceDay, birthday = Boolean(item?.birthday)) {
+function openEditor(kind, item, occurrenceDay, birthday = Boolean(item?.birthday), contributionPerson = item?.contribution ? item.person : undefined) {
   if (birthday) occurrenceDay = undefined;
-  editing = { kind, item, occurrenceDay, birthday, attachments: [...(item?.attachments ?? [])], pendingFiles: [], uploading: false };
+  editing = { kind, item, occurrenceDay, birthday, contributionPerson, attachments: [...(item?.attachments ?? [])], pendingFiles: [], uploading: false };
   form.reset();
   $('#conflict-actions').hidden = true;
   $('#conflict-comparison').hidden = true;
@@ -329,8 +330,8 @@ function openEditor(kind, item, occurrenceDay, birthday = Boolean(item?.birthday
   const isEvent = kind === 'calendar';
   const isTask = kind === 'tasks';
   const batch = !item && Object.hasOwn(batchLabels, kind);
-  $('#title-field').hidden = batch;
-  form.elements.title.disabled = batch;
+  $('#title-field').hidden = batch || Boolean(contributionPerson);
+  form.elements.title.disabled = $('#title-field').hidden;
   $('#batch-titles-field').hidden = !batch;
   form.elements.batchTitles.disabled = !batch;
   form.elements.batchTitles.required = batch;
@@ -339,7 +340,8 @@ function openEditor(kind, item, occurrenceDay, birthday = Boolean(item?.birthday
   const isList = kind === 'taskLists';
   const isCost = kind === 'costs';
   const nouns = { calendar: birthday ? 'Geburtstag' : 'Termin', tasks: 'Aufgabe', dishes: 'Gericht', shopping: 'Artikel', taskLists: 'Aufgabenliste', costs: 'Fixkostenposten' };
-  $('#editor-heading').textContent = nouns[kind] + (item ? ' bearbeiten' : ' hinzufügen');
+  $('#editor-heading').textContent = contributionPerson ? 'Monatliche Einzahlung · ' + people[contributionPerson]
+    : nouns[kind] + (item ? ' bearbeiten' : ' hinzufügen');
   $('#time-field').hidden = !isEvent || birthday;
   $('#end-time-field').hidden = !isEvent || birthday;
   $('#repeat-options').hidden = !isEvent;
@@ -349,7 +351,7 @@ function openEditor(kind, item, occurrenceDay, birthday = Boolean(item?.birthday
   $('#reminder-options').open = Boolean(item?.reminders?.[$('#profile').value]);
   $('#list-field').hidden = !isTask;
   $('#amount-field').hidden = !isCost;
-  $('#frequency-field').hidden = !isCost;
+  $('#frequency-field').hidden = !isCost || Boolean(contributionPerson);
   form.elements.amount.required = isCost;
   form.elements.amount.value = isCost && item ? (item.amountCents / 100).toFixed(2).replace('.', ',') : '';
   form.elements.frequency.value = item?.frequency ?? 'monthly';
@@ -362,7 +364,9 @@ function openEditor(kind, item, occurrenceDay, birthday = Boolean(item?.birthday
   form.elements.listId.replaceChildren(...data.taskLists.map(list => new Option(list.title, list.id)));
   form.elements.listId.value = item?.listId ?? selectedList ?? data.taskLists[0].id;
   $('#date-field').hidden = birthday || (!isEvent && !isTask);
-  $('#person-field').hidden = birthday || (!isEvent && !isTask && !isCost);
+  $('#person-field').hidden = birthday || Boolean(contributionPerson) || (!isEvent && !isTask && !isCost);
+  $('#person-label').textContent = isCost ? 'Zahlung über' : 'Person';
+  form.elements.person.querySelector('[value="shared"]').textContent = isCost ? costLabel('shared') : people.shared;
   $('#task-reminder-field').hidden = !isTask;
   $('#date-label').textContent = isTask ? 'Fällig am' : 'Datum';
   form.elements.date.required = isEvent && !birthday;
@@ -386,7 +390,7 @@ function openEditor(kind, item, occurrenceDay, birthday = Boolean(item?.birthday
   form.elements.seriesScope.value = occurrenceDay ? 'single' : 'series';
   updateSeriesScope();
   editor.showModal();
-  (batch ? form.elements.batchTitles : form.elements.title).focus();
+  (contributionPerson ? form.elements.amount : batch ? form.elements.batchTitles : form.elements.title).focus();
 }
 
 function showConflict(original, pending, latest) {
@@ -405,7 +409,7 @@ function showConflict(original, pending, latest) {
     if (field === 'attachments') return value?.map(file => file.name).join(', ') || '–';
     if (field === 'reminders') return value?.[$('#profile').value] || '–';
     if (field === 'excludedDates') return value?.join(', ') || '–';
-    if (field === 'person') return people[value] ?? '–';
+    if (field === 'person') return (editing.kind === 'costs' ? costLabel(value) : people[value]) ?? '–';
     if (field === 'listId') return data.taskLists.find(list => list.id === value)?.title ?? '–';
     if (field === 'amountCents') return value === undefined ? '–' : euros(value);
     return value || '–';
@@ -490,7 +494,7 @@ form.addEventListener('submit', async event => {
   const single = singleOccurrence(draft);
   const following = followingOccurrences(draft);
   const batch = !item && Object.hasOwn(batchLabels, kind);
-  const titles = batch ? batchTitles(values.batchTitles) : [values.title.trim()];
+  const titles = batch ? batchTitles(values.batchTitles) : [draft.contributionPerson ? 'Einzahlung Haushaltskonto' : values.title.trim()];
   if (batch && (!titles.length || titles.some(title => title.length > 160))) {
     $('#edit-error').textContent = 'Gib mindestens einen Eintrag ein. Jede Zeile darf bis zu 160 Zeichen haben.';
     form.elements.batchTitles.focus();
@@ -534,6 +538,7 @@ form.addEventListener('submit', async event => {
       return;
     }
     Object.assign(entry, { amountCents, frequency: values.frequency, person: values.person });
+    if (draft.contributionPerson) Object.assign(entry, { contribution: true, frequency: 'monthly', person: draft.contributionPerson });
   }
   if (!draft.birthday && (kind === 'dishes' || kind === 'calendar' || kind === 'tasks')) entry.notes = values.notes.trim();
   if (!draft.birthday && (kind === 'calendar' || kind === 'tasks')) {
@@ -1020,21 +1025,35 @@ function costsView() {
     }, 'cost-tile');
     tile.id = 'cost-' + key;
     tile.setAttribute('aria-pressed', String(costFilter === key));
-    tile.append(element('span', '', key === 'total' ? 'Gesamt' : people[key]),
-      element('strong', '', euros(totals[key] / 12)),
-      element('span', 'time', 'Ø pro Monat'),
-      element('span', 'time', euros(totals[key]) + ' pro Jahr'));
+    const annual = key === 'shared' ? totals.budget : totals[key];
+    tile.append(element('span', '', costLabel(key)),
+      element('strong', '', euros(annual / 12)),
+      element('span', 'time', key === 'shared' ? 'Budget pro Monat' : 'Ø pro Monat'),
+      element('span', 'time', euros(key === 'shared' ? totals.shared / 12 : annual) + (key === 'shared' ? ' Ausgaben pro Monat (Ø)' : ' pro Jahr')));
     summary.append(tile);
   }
-  panel.append(summary, element('p', 'empty', 'Gemeinsame Posten sind einmal in Gesamt enthalten. Die persönlichen Summen zeigen die jeweils zugeordneten Posten.'),
-    button('Fixkosten hinzufügen', () => openEditor('costs'), 'primary'));
-  const entries = data.costs.filter(cost => costFilter === 'total' || cost.person === costFilter);
+  panel.append(summary);
+  if (costFilter === 'shared') {
+    const budget = element('section', 'task-list-group');
+    budget.append(element('h3', '', 'Monatliche Einzahlungen'));
+    for (const person of ['andi', 'elli']) {
+      const contribution = data.costs.find(cost => cost.contribution && cost.person === person);
+      const label = people[person] + (contribution ? ' · ' + euros(contribution.amountCents) : ' · Betrag festlegen');
+      budget.append(button(label, () => openEditor('costs', contribution, undefined, false, person)));
+    }
+    const remaining = totals.budget - totals.shared;
+    budget.append(element('p', 'time', (remaining < 0 ? 'Fehlbetrag' : 'Übrig') + ' pro Monat (Ø) · ' + euros(Math.abs(remaining) / 12)));
+    panel.append(budget);
+  }
+  panel.append(element('h3', '', costFilter === 'shared' ? 'Ausgaben vom Haushaltskonto' : costFilter === 'total' ? 'Zahlungen von euch beiden' : costLabel(costFilter)),
+    button(costFilter === 'shared' ? 'Ausgabe hinzufügen' : 'Fixkosten hinzufügen', () => openEditor('costs'), 'primary'));
+  const entries = data.costs.filter(cost => costFilter === 'total' ? cost.person !== 'shared' : cost.person === costFilter);
   if (!entries.length) panel.append(element('p', 'empty', 'Keine Fixkosten in dieser Auswahl.'));
   for (const cost of entries) {
     const row = element('div', 'row');
     const edit = button(cost.title, () => openEditor('costs', cost), 'item-title');
     edit.setAttribute('aria-label', cost.title + ' bearbeiten');
-    row.append(edit, element('span', 'badge ' + cost.person, people[cost.person]),
+    row.append(edit, element('span', 'badge ' + cost.person, costLabel(cost.person)),
       element('span', 'cost-amount', euros(cost.amountCents) + ' ' + frequencyLabels[cost.frequency]));
     panel.append(row);
   }

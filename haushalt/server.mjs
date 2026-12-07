@@ -89,7 +89,8 @@ function validEntry(entry, kind, existing) {
   if (!people.includes(entry.person)) return false;
   if (kind === 'costs') return Number.isSafeInteger(entry.amountCents)
     && entry.amountCents > 0 && entry.amountCents <= 999999999
-    && Object.hasOwn(paymentsPerYear, entry.frequency);
+    && Object.hasOwn(paymentsPerYear, entry.frequency)
+    && (entry.contribution === undefined || (entry.contribution === true && entry.person !== 'shared' && entry.frequency === 'monthly'));
   if (kind === 'calendar') {
     if (!date(entry.date)) return false;
     if (!validCalendarEndTime(entry.time, entry.endTime)) return false;
@@ -133,6 +134,7 @@ function validData(data, previous) {
       && new Set(data[kind].map(entry => entry.id)).size === data[kind].length;
   })
     && data.taskLists.length > 0
+    && ['andi', 'elli'].every(person => data.costs.filter(cost => cost.contribution && cost.person === person).length <= 1)
     && data.tasks.every(task => data.taskLists.some(list => list.id === task.listId))
     && attachmentReferences(data).every(file => store.hasAttachment(file.id));
 }
