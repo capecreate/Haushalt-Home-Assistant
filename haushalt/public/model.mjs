@@ -34,6 +34,13 @@ export function calendarEntriesOn(entries, day, showBirthdays) {
     .sort((a, b) => (a.time || '').localeCompare(b.time || ''));
 }
 
+export function validCalendarEndTime(time, endTime) {
+  if (endTime === undefined || endTime === '') return true;
+  const clockTime = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+  return typeof time === 'string' && clockTime.test(time)
+    && typeof endTime === 'string' && clockTime.test(endTime) && endTime > time;
+}
+
 export function normalizeHousehold(data) {
   const taskLists = data.taskLists ?? [{ id: 'household', title: 'Haushalt' }];
   return {

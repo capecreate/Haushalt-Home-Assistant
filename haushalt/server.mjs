@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { dispatchReminders, reminderTargets, sendPush, pushStatus } from './push-reminders.mjs';
 import { createStore } from './store.mjs';
 import { refreshSchoolHolidays } from './school-holidays.mjs';
-import { normalizeHousehold, paymentsPerYear, validAttachments, maxAttachmentBytes, maxAttachments } from './public/model.mjs';
+import { normalizeHousehold, paymentsPerYear, validAttachments, maxAttachmentBytes, maxAttachments, validCalendarEndTime } from './public/model.mjs';
 
 import { ingressProfile, isolateReminders, mergeReminders } from './ingress.mjs';
 
@@ -92,6 +92,7 @@ function validEntry(entry, kind, existing) {
     && Object.hasOwn(paymentsPerYear, entry.frequency);
   if (kind === 'calendar') {
     if (!date(entry.date)) return false;
+    if (!validCalendarEndTime(entry.time, entry.endTime)) return false;
     if (entry.birthday !== undefined && typeof entry.birthday !== 'boolean') return false;
     if (entry.birthday && (entry.time || entry.repeat !== 'yearly' || entry.until)) return false;
     if (entry.excludedDates !== undefined && (!Array.isArray(entry.excludedDates) || !entry.excludedDates.every(date))) return false;

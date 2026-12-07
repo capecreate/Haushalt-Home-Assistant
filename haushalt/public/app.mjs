@@ -1,5 +1,5 @@
 import { publicDatesOn } from './public-dates.mjs';
-import { dateKey, shiftDay, occursOn, calendarEntriesOn, setReminder, normalizeHousehold, euroCents, fixedCostTotals, batchTitles, maxAttachmentBytes, maxAttachments, validAttachments, mergeIndependentEntries, changeSeriesOccurrence, changeSeriesFrom, changedEditorFields } from './model.mjs';
+import { dateKey, shiftDay, occursOn, calendarEntriesOn, validCalendarEndTime, setReminder, normalizeHousehold, euroCents, fixedCostTotals, batchTitles, maxAttachmentBytes, maxAttachments, validAttachments, mergeIndependentEntries, changeSeriesOccurrence, changeSeriesFrom, changedEditorFields } from './model.mjs';
 
 const $ = selector => document.querySelector(selector);
 const today = dateKey(new Date());
@@ -337,6 +337,7 @@ function openEditor(kind, item, occurrenceDay, birthday = Boolean(item?.birthday
   const nouns = { calendar: birthday ? 'Geburtstag' : 'Termin', tasks: 'Aufgabe', dishes: 'Gericht', shopping: 'Artikel', taskLists: 'Aufgabenliste', costs: 'Fixkostenposten' };
   $('#editor-heading').textContent = nouns[kind] + (item ? ' bearbeiten' : ' hinzufügen');
   $('#time-field').hidden = !isEvent || birthday;
+  $('#end-time-field').hidden = !isEvent || birthday;
   $('#repeat-options').hidden = !isEvent;
   $('#reminder-options').hidden = !isEvent && !isTask;
   $('#reminder-field').hidden = !isEvent;
@@ -361,7 +362,7 @@ function openEditor(kind, item, occurrenceDay, birthday = Boolean(item?.birthday
   $('#task-reminder-field').hidden = !isTask;
   $('#date-label').textContent = birthday ? 'Geburtsdatum' : isTask ? 'Fällig am' : 'Datum';
   form.elements.date.required = isEvent;
-  for (const field of ['title', 'date', 'time', 'repeat', 'until', 'person']) {
+  for (const field of ['title', 'date', 'time', 'endTime', 'repeat', 'until', 'person']) {
     form.elements[field].value = item?.[field] ?? (field === 'date' && isEvent ? selected : field === 'person' ? 'shared' : '');
   }
   if (isCost && !item && costFilter !== 'total') form.elements.person.value = costFilter;
@@ -383,7 +384,7 @@ function showConflict(original, pending, latest) {
     panel.append(element('p', '', !latest ? 'Der gespeicherte Eintrag wurde inzwischen gelöscht.' : 'Deine Aktion würde den inzwischen geänderten Eintrag löschen.'));
     return;
   }
-  const names = { title: 'Titel', date: 'Datum', time: 'Uhrzeit', person: 'Person', notes: 'Notizen',
+  const names = { title: 'Titel', date: 'Datum', time: 'Von', endTime: 'Bis', person: 'Person', notes: 'Notizen',
     repeat: 'Wiederholung', until: 'Serienende', reminders: 'Erinnerung', attachments: 'Anhänge',
     listId: 'Aufgabenliste', amountCents: 'Betrag', frequency: 'Zahlungsrhythmus', excludedDates: 'Ausnahmen' };
   const display = (field, entry) => {
@@ -489,7 +490,14 @@ form.addEventListener('submit', async event => {
   }
   let entry = { ...item, id: item?.id ?? newId(), title };
   if (kind === 'calendar') {
+    if (!draft.birthday && !validCalendarEndTime(values.time, values.endTime)) {
+      $('#edit-error').textContent = values.time ? 'Die Bis-Uhrzeit muss am selben Tag nach der Von-Uhrzeit liegen.' : 'Gib zuerst eine Von-Uhrzeit ein.';
+      form.elements[values.time ? 'endTime' : 'time'].focus();
+      return;
+    }
     Object.assign(entry, { date: values.date, time: values.time, person: values.person, repeat: values.repeat, until: values.repeat ? values.until : '' });
+    if (values.endTime && !draft.birthday) entry.endTime = values.endTime;
+    else delete entry.endTime;
     if (draft.birthday) Object.assign(entry, { birthday: true, time: '', repeat: 'yearly', until: '' });
     entry = setReminder(entry, $('#profile').value, values.reminder);
   }
@@ -596,7 +604,7 @@ function itemRow(kind, item, day) {
       row.append(toggle);
     } else row.append(checkbox);
   }
-  if (kind === 'calendar') row.append(element('span', 'time', item.time || 'Ganztags'));
+  if (kind === 'calendar') row.append(element('span', 'time', item.endTime ? item.time + '–' + item.endTime : item.time || 'Ganztags'));
   if (item.category) {
     row.append(element('span', 'public-title', item.title), element('span', 'badge ' + item.category, publicLabels[item.category]));
     return row;
