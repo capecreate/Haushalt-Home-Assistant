@@ -108,6 +108,9 @@ dialog summary { font-weight: 600; }
 }
 .task-list-group h3 { margin: 0; font-size: .95rem; }
 .task-list-option { overflow-wrap: anywhere; min-width: 0; }
+.task-order { margin-inline-start: auto; }
+.task-order button { min-width: 2.75rem; }
+.task-order button:disabled { opacity: .45; cursor: default; }
 .task-list-option[aria-pressed=true] { border-color: var(--accent); }
 .agenda-day, .dish { width: 100%; min-width: 0; }
 .agenda-day h3, .dish h3 { margin: .65rem 0 .3rem; font-size: .95rem; }

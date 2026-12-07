@@ -34,6 +34,16 @@ export function calendarEntriesOn(entries, day, showBirthdays) {
     .sort((a, b) => (a.time || '').localeCompare(b.time || ''));
 }
 
+export function swapOpenTasks(tasks, listId, firstId, secondId) {
+  const indexOf = id => tasks.findIndex(task => task.id === id && task.listId === listId && !task.done);
+  const first = indexOf(firstId);
+  const second = indexOf(secondId);
+  if (first < 0 || second < 0 || first === second) return null;
+  const reordered = [...tasks];
+  [reordered[first], reordered[second]] = [reordered[second], reordered[first]];
+  return reordered;
+}
+
 export function validCalendarEndTime(time, endTime) {
   if (endTime === undefined || endTime === '') return true;
   const clockTime = /^(?:[01]\d|2[0-3]):[0-5]\d$/;

@@ -1,4 +1,5 @@
 import { publicDatesOn } from './public-dates.mjs';
+import { swapOpenTasks } from './model.mjs';
 import { birthdayAge, birthdayDate } from './model.mjs';
 import { dateKey, shiftDay, occursOn, calendarEntriesOn, validCalendarEndTime, setReminder, normalizeHousehold, euroCents, fixedCostTotals, batchTitles, maxAttachmentBytes, maxAttachments, validAttachments, mergeIndependentEntries, changeSeriesOccurrence, changeSeriesFrom, changedEditorFields } from './model.mjs';
 
@@ -29,6 +30,7 @@ let saving = false;
 let view = 'today';
 let selected = today;
 let taskFilter = false;
+let sortingTasks = false;
 let costFilter = 'total';
 const frequencyLabels = { monthly: 'monatlich', quarterly: 'vierteljährlich', annual: 'jährlich' };
 const currency = new Intl.NumberFormat('de-AT', { style: 'currency', currency: 'EUR' });
@@ -190,7 +192,7 @@ async function writeState(next, expectedRevision = revision) {
   return true;
 }
 
-async function save(kind, entries, draft, retry) {
+async function save(kind, entries, draft, retry, rebase = mergeIndependentEntries) {
   if (saving || revision === 0) return false;
   saving = true;
   try {
@@ -201,7 +203,7 @@ async function save(kind, entries, draft, retry) {
       if (await writeState({ ...approved.data, [kind]: replacement }, approved.revision)) return true;
     } else if (await writeState({ ...data, [kind]: entries })) return true;
     const latest = await readState();
-    const merged = latest && mergeIndependentEntries(data[kind], entries, latest.data[kind]);
+    const merged = latest && rebase(data[kind], entries, latest.data[kind]);
     const listsStillExist = kind !== 'tasks' || merged?.every(task => latest.data.taskLists.some(list => list.id === task.listId));
     if (merged && listsStillExist && await writeState({ ...latest.data, [kind]: merged }, latest.revision)) return true;
     if (draft && latest && editor.open && editing === draft) {
@@ -872,6 +874,8 @@ function todayView() {
 function listView(kind) {
   const shopping = kind === 'shopping';
   const activeList = data.taskLists.find(list => list.id === selectedList) ?? data.taskLists[0];
+  const entries = data[kind].filter(item => shopping || (item.listId === activeList.id && (!taskFilter || item.person === $('#profile').value)));
+  const open = entries.filter(item => !item.done);
   const panel = card(shopping ? 'Einkaufsliste' : activeList.title);
   if (shopping) {
     const quick = element('form', 'quick');
@@ -902,6 +906,7 @@ function listView(kind) {
       const count = data.tasks.filter(task => task.listId === list.id && !task.done).length;
       const option = button(list.title + ' (' + count + ')', () => {
         selectedList = list.id;
+        sortingTasks = false;
         render();
         $('.task-lists [aria-pressed=true]').focus();
       }, 'task-list-option');
@@ -918,13 +923,52 @@ function listView(kind) {
     listGroup.append(toolbar);
     panel.append(listGroup);
     const taskActions = element('div', 'toolbar');
-    const filter = button('Meine Aufgaben', () => { taskFilter = !taskFilter; render(); $('.task-filter').focus(); }, 'task-filter');
+    const filter = button('Meine Aufgaben', () => { taskFilter = !taskFilter; sortingTasks = false; render(); $('.task-filter').focus(); }, 'task-filter');
     filter.setAttribute('aria-pressed', String(taskFilter));
     taskActions.append(button('Aufgabe hinzufügen', () => openEditor(kind), 'primary'), filter);
+    if (open.length > 1 || sortingTasks) {
+      taskActions.append(button(sortingTasks ? 'Sortieren beenden' : 'Reihenfolge ändern', () => {
+        sortingTasks = !sortingTasks;
+        render();
+        $('.task-sort-toggle').focus();
+      }, 'task-sort-toggle'));
+    }
     panel.append(taskActions);
   }
-  const entries = data[kind].filter(item => shopping || (item.listId === activeList.id && (!taskFilter || item.person === $('#profile').value)));
-  list(panel, kind, entries.filter(item => !item.done), shopping ? 'Die Einkaufsliste ist leer.' : 'Keine offenen Aufgaben.');
+  if (shopping || !sortingTasks || !open.length) {
+    list(panel, kind, open, shopping ? 'Die Einkaufsliste ist leer.' : 'Keine offenen Aufgaben.');
+  } else {
+    open.forEach((item, index) => {
+      const row = itemRow(kind, item);
+      const controls = element('div', 'toolbar task-order');
+      controls.dataset.taskId = item.id;
+      for (const [direction, offset, arrow] of [['nach oben', -1, '↑'], ['nach unten', 1, '↓']]) {
+        const neighbor = open[index + offset];
+        const move = button(arrow, async () => {
+          const reorder = tasks => swapOpenTasks(tasks, activeList.id, item.id, neighbor.id);
+          const next = reorder(data.tasks);
+          if (!next || !await save('tasks', next, undefined, undefined, (_previous, _desired, latest) => {
+            const reordered = reorder(latest);
+            if (!reordered) return null;
+            const from = latest.findIndex(task => task.id === item.id);
+            const to = latest.findIndex(task => task.id === neighbor.id);
+            return Math.sign(to - from) === offset ? reordered : latest;
+          })) return;
+          if (view === 'tasks') {
+            render();
+            const group = [...document.querySelectorAll('.task-order')].find(node => node.dataset.taskId === item.id);
+            (group?.querySelector('button:not(:disabled)') ?? $('.task-sort-toggle'))?.focus();
+          }
+          announce('Reihenfolge gespeichert.');
+        });
+        move.setAttribute('aria-label', item.title + ' ' + direction + ' verschieben');
+        move.disabled = !neighbor;
+        controls.append(move);
+      }
+      row.append(controls);
+      panel.append(row);
+    });
+  }
   const completed = entries.filter(item => item.done);
   if (completed.length) {
     const group = element('details');
