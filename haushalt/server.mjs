@@ -245,7 +245,7 @@ createServer(async (request, response) => {
       if (!canWrite(request, profile)) return json(response, 403, null);
       const name = searchParams.get('name');
       const visible = searchParams.get('visible');
-      if (!['birthdays', 'vacations', 'tasks'].includes(name) || !['true', 'false'].includes(visible)) return json(response, 400, null);
+      if (!['birthdays', 'holidays', 'vacations', 'tasks'].includes(name) || !['true', 'false'].includes(visible)) return json(response, 400, null);
       store.writeCalendarPreference(account, name, visible === 'true');
       return json(response, 200, null);
     }

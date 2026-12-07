@@ -75,6 +75,7 @@ let monthView = true;
 let calendarMonth = today;
 let calendarReturnScroll;
 let showSchoolVacations = false;
+let showHolidays = true;
 let showBirthdays = true;
 let showCalendarTasks = false;
 let additionalVacations = [];
@@ -82,6 +83,7 @@ let additionalVacations = [];
 async function loadCalendarPreferences() {
   const profile = $('#profile').value;
   showBirthdays = true;
+  showHolidays = true;
   showCalendarTasks = false;
   showSchoolVacations = false;
   try {
@@ -90,6 +92,7 @@ async function loadCalendarPreferences() {
     const preferences = await response.json();
     if ($('#profile').value !== profile) return;
     showBirthdays = preferences.birthdays ?? true;
+    showHolidays = preferences.holidays ?? true;
     showCalendarTasks = preferences.tasks ?? false;
     showSchoolVacations = preferences.vacations ?? false;
     if (showSchoolVacations) await loadSchoolHolidays();
@@ -111,6 +114,7 @@ async function saveCalendarPreference(toggle, name) {
     if (!response.ok) throw new Error('Save failed');
     if ($('#profile').value !== profile) return;
     if (name === 'birthdays') showBirthdays = visible;
+    else if (name === 'holidays') showHolidays = visible;
     else if (name === 'tasks') showCalendarTasks = visible;
     else {
       showSchoolVacations = visible;
@@ -661,7 +665,7 @@ function itemRow(kind, item, day) {
 
 const householdEventsOn = day => calendarEntriesOn(data.calendar, day, showBirthdays);
 const visiblePublicDatesOn = day => publicDatesOn(day, additionalVacations).filter(entry => showSchoolVacations || entry.category !== 'vacation');
-const eventsOn = day => [...visiblePublicDatesOn(day), ...householdEventsOn(day),
+const eventsOn = day => [...visiblePublicDatesOn(day).filter(entry => showHolidays || entry.category !== 'holiday'), ...householdEventsOn(day),
   ...calendarTasksOn(data.tasks, day, showCalendarTasks).map(task => ({ title: task.title, task, category: 'due-task' }))];
 
 function list(section, kind, entries, empty, day) {
@@ -743,8 +747,15 @@ function calendarView() {
   taskToggle.checked = showCalendarTasks;
   taskToggle.addEventListener('change', () => saveCalendarPreference(taskToggle, 'tasks'));
   taskLabel.append(taskToggle, element('span', 'badge due-task', 'Aufgaben'));
-  legend.append(element('span', 'badge holiday', publicLabels.holiday), vacationLabel, birthdayLabel, taskLabel);
-  panel.append(toolbar, legend);
+  const holidayLabel = element('label', 'calendar-toggle');
+  const holidayToggle = element('input');
+  holidayToggle.type = 'checkbox';
+  holidayToggle.id = 'show-holidays';
+  holidayToggle.checked = showHolidays;
+  holidayToggle.addEventListener('change', () => saveCalendarPreference(holidayToggle, 'holidays'));
+  holidayLabel.append(holidayToggle, element('span', 'badge holiday', 'Feiertage'));
+  legend.append(holidayLabel, vacationLabel, birthdayLabel, taskLabel);
+  panel.append(toolbar);
   const grid = element('div', 'calendar-grid ' + (monthView ? 'month' : 'week'));
   if (monthView) {
     for (let index = 0; index < 7; index++) {
@@ -785,7 +796,7 @@ function calendarView() {
     }
     grid.append(cell);
   }
-  panel.append(grid);
+  panel.append(grid, legend);
   const agenda = card(format(selected, { dateStyle: 'full' }));
   const addEvent = button('Termin hinzufügen', () => openEditor('calendar'), 'primary');
   addEvent.id = 'add-calendar-event';
