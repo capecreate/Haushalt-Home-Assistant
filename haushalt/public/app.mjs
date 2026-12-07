@@ -1,7 +1,7 @@
 import { publicDatesOn } from './public-dates.mjs';
 import { moveOpenTask, calendarTasksOn } from './model.mjs';
 import { birthdayAge, birthdayDate } from './model.mjs';
-import { dateKey, shiftDay, occursOn, calendarEntriesOn, validCalendarEndTime, setReminder, normalizeHousehold, euroCents, fixedCostTotals, batchTitles, maxAttachmentBytes, maxAttachments, validAttachments, mergeIndependentEntries, changeSeriesOccurrence, changeSeriesFrom, changedEditorFields } from './model.mjs';
+import { dateKey, shiftDay, occursOn, calendarEntriesOn, validCalendarEndTime, setReminder, normalizeHousehold, euroCents, fixedCostTotals, monthlyCostCents, batchTitles, maxAttachmentBytes, maxAttachments, validAttachments, mergeIndependentEntries, changeSeriesOccurrence, changeSeriesFrom, changedEditorFields } from './model.mjs';
 
 const $ = selector => document.querySelector(selector);
 const today = dateKey(new Date());
@@ -270,7 +270,7 @@ async function initialize() {
   if (!await writeState(normalizeHousehold(initial))) ({ revision, data } = await readState());
 }
 
-async function downloadAttachment(file) {
+async function downloadAttachment(file, error = $('#edit-error')) {
   try {
     const response = await fetch('api/attachments/' + file.id);
     if (!response.ok) throw new Error('Download failed');
@@ -281,7 +281,7 @@ async function downloadAttachment(file) {
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 30000);
   } catch {
-    $('#edit-error').textContent = 'Der Anhang konnte nicht heruntergeladen werden.';
+    error.textContent = 'Der Anhang konnte nicht heruntergeladen werden.';
   }
 }
 
@@ -366,8 +366,8 @@ function openEditor(kind, item, occurrenceDay, birthday = Boolean(item?.birthday
   form.elements.amount.value = isCost && item ? (item.amountCents / 100).toFixed(2).replace('.', ',') : '';
   form.elements.frequency.value = item?.frequency ?? 'monthly';
   $('#notes-field').hidden = birthday || (!isDish && !isEvent && !isTask);
-  $('#notes-label').textContent = isDish ? 'Notizen und Zubereitung' : 'Notizen';
-  $('#attachments-field').hidden = birthday || (!isEvent && !isTask);
+  $('#notes-label').textContent = isDish ? 'Rezepttext' : 'Notizen';
+  $('#attachments-field').hidden = birthday || (!isEvent && !isTask && !isDish);
   form.elements.files.disabled = $('#attachments-field').hidden;
   showAttachments();
   form.elements.notes.value = item?.notes ?? '';
@@ -551,7 +551,7 @@ form.addEventListener('submit', async event => {
     if (draft.contributionPerson) Object.assign(entry, { contribution: true, frequency: 'monthly', person: draft.contributionPerson });
   }
   if (!draft.birthday && (kind === 'dishes' || kind === 'calendar' || kind === 'tasks')) entry.notes = values.notes.trim();
-  if (!draft.birthday && (kind === 'calendar' || kind === 'tasks')) {
+  if (!draft.birthday && (kind === 'calendar' || kind === 'tasks' || kind === 'dishes')) {
     const files = [...draft.pendingFiles];
     const submit = form.querySelector('button[type=submit]');
     const cancel = $('#cancel');
@@ -1047,38 +1047,102 @@ function listView(kind) {
   return panel;
 }
 
+let dishQuery = '';
+let selectedDishId;
+
 function dishesView() {
-  const panel = card('Gerichteliste');
-  panel.append(button('Gericht hinzufügen', () => openEditor('dishes'), 'primary'));
-  if (!data.dishes.length) panel.append(element('p', 'empty', 'Noch keine Gerichte gespeichert.'));
+  const panel = card('Kochbuch');
+  panel.classList.add('cookbook-card');
+  const add = button('Gericht hinzufügen', () => openEditor('dishes'), 'primary');
+  if (!data.dishes.length) {
+    panel.append(element('p', 'empty', 'Noch keine Gerichte gespeichert.'), add);
+    return panel;
+  }
   const search = element('label', 'dish-search', 'Gerichte suchen');
   const input = element('input');
   input.type = 'search';
+  input.value = dishQuery;
   search.append(input);
   const emptyResults = element('p', 'empty', 'Keine passenden Gerichte.');
-  emptyResults.hidden = true;
-  if (data.dishes.length) panel.append(search, emptyResults);
-  const dishes = [...data.dishes].sort((a, b) => a.title.localeCompare(b.title, 'de-AT'));
-  const searchable = [];
-  for (const dish of dishes) {
-    const details = element('details', 'dish');
-    details.append(element('summary', '', dish.title));
-    if (dish.notes) details.append(element('p', 'dish-text', dish.notes));
-    details.append(button('Gericht bearbeiten', () => openEditor('dishes', dish)));
-    panel.append(details);
-    searchable.push({ details, text: dish.title.toLocaleLowerCase('de-AT') });
+  const register = element('div', 'dish-register');
+  const toolbar = element('div', 'cookbook-toolbar');
+  toolbar.append(search, add);
+  panel.append(toolbar, emptyResults, register);
+  const key = value => value.trim().toLocaleLowerCase('de-AT').normalize('NFD').replace(/\p{M}/gu, '');
+  const dishes = [...data.dishes].sort((a, b) => key(a.title).localeCompare(key(b.title), 'de-AT'));
+  function updateRegister() {
+    register.replaceChildren();
+    const groups = new Map();
+    for (const dish of dishes.filter(item => key(item.title).includes(key(dishQuery)))) {
+      const first = key(dish.title)[0]?.toUpperCase();
+      const letter = first && /^[A-Z]$/.test(first) ? first : '#';
+      if (!groups.has(letter)) {
+        const group = element('section', 'dish-group');
+        group.append(element('h3', '', letter));
+        groups.set(letter, group);
+        register.append(group);
+      }
+      const open = button('', () => {
+        selectedDishId = dish.id;
+        const recipe = recipeView(dish);
+        panel.append(recipe);
+        recipe.showModal();
+      }, 'dish-link');
+      open.append(element('span', 'dish-name', dish.title));
+      if (dish.notes || dish.attachments?.length) {
+        const details = element('span', 'dish-detail-mark', '▤');
+        details.setAttribute('aria-hidden', 'true');
+        open.append(details, element('span', 'sr-only', 'Rezeptdetails vorhanden'));
+      }
+      const arrow = element('span', 'dish-arrow', '›');
+      arrow.setAttribute('aria-hidden', 'true');
+      open.append(arrow);
+      open.dataset.dishId = dish.id;
+      groups.get(letter).append(open);
+    }
+    emptyResults.hidden = groups.size > 0;
   }
-  input.addEventListener('input', () => {
-    const query = input.value.trim().toLocaleLowerCase('de-AT');
-    for (const item of searchable) item.details.hidden = !item.text.includes(query);
-    emptyResults.hidden = searchable.some(item => !item.details.hidden);
-  });
+  input.addEventListener('input', () => { dishQuery = input.value; updateRegister(); });
+  updateRegister();
+  const selectedDish = dishes.find(dish => dish.id === selectedDishId);
+  if (selectedDish) panel.append(recipeView(selectedDish));
   return panel;
+}
+
+function recipeView(dish) {
+  const recipe = element('dialog', 'recipe-dialog');
+  recipe.setAttribute('aria-labelledby', 'recipe-title');
+  const title = element('h2', '', dish.title);
+  title.id = 'recipe-title';
+  const actions = element('div', 'toolbar');
+  actions.append(button('Bearbeiten', () => openEditor('dishes', dish)), button('Schließen', () => recipe.close()));
+  recipe.addEventListener('close', () => {
+    selectedDishId = undefined;
+    recipe.remove();
+    [...document.querySelectorAll('.dish-link')].find(link => link.dataset.dishId === dish.id)?.focus({ preventScroll: true });
+  });
+  const header = element('div', 'recipe-header');
+  header.append(title, actions);
+  recipe.append(header);
+  if (dish.notes) recipe.append(element('p', 'dish-text', dish.notes));
+  if (dish.attachments?.length) {
+    const files = element('ul', 'recipe-files');
+    const status = element('p', 'form-error');
+    status.setAttribute('role', 'status');
+    for (const file of dish.attachments) {
+      const row = element('li');
+      row.append(button(file.name, () => { status.textContent = ''; downloadAttachment(file, status); }));
+      files.append(row);
+    }
+    recipe.append(element('h3', '', 'Anhänge'), files, status);
+  }
+  return recipe;
 }
 
 function costsView() {
   const panel = card('Kostenübersicht');
   const totals = fixedCostTotals(data.costs);
+  const personal = costFilter === 'andi' || costFilter === 'elli';
   const summary = element('div', 'cost-summary');
   for (const key of ['total', 'andi', 'elli', 'shared']) {
     const tile = button('', () => {
@@ -1088,14 +1152,29 @@ function costsView() {
     }, 'cost-tile');
     tile.id = 'cost-' + key;
     tile.setAttribute('aria-pressed', String(costFilter === key));
-    const annual = key === 'shared' ? totals.budget : totals[key];
+    const annual = totals[key];
     tile.append(element('span', '', costLabel(key)),
       element('strong', '', euros(annual / 12)),
-      element('span', 'time', key === 'shared' ? 'Budget pro Monat' : 'Ø pro Monat'),
-      element('span', 'time', euros(key === 'shared' ? totals.shared / 12 : annual) + (key === 'shared' ? ' Ausgaben pro Monat (Ø)' : ' pro Jahr')));
+      element('span', 'time', key === 'shared' ? 'Fixkosten pro Monat (Ø)' : 'Ø pro Monat'),
+      element('span', 'time', euros(annual) + ' pro Jahr'));
     summary.append(tile);
   }
   panel.append(summary);
+  if (personal) {
+    const contribution = data.costs.find(cost => cost.contribution && cost.person === costFilter);
+    const monthlyContribution = contribution?.amountCents ?? 0;
+    const monthlyTotal = totals[costFilter] / 12;
+    const breakdown = element('dl', 'cost-breakdown');
+    breakdown.setAttribute('aria-label', 'Monatliche Zahlungen · ' + costLabel(costFilter));
+    const editContribution = button(contribution ? euros(monthlyContribution) : 'Einzahlung festlegen',
+      () => openEditor('costs', contribution, undefined, false, costFilter));
+    editContribution.setAttribute('aria-label', contribution ? 'Einzahlung bearbeiten · ' + euros(monthlyContribution) : 'Einzahlung festlegen');
+    breakdown.append(element('dt', '', 'Eigene Fixkosten pro Monat (Ø)'), element('dd', '', euros(monthlyTotal - monthlyContribution)),
+      element('dt', '', 'Einzahlung aufs Haushaltskonto'), element('dd'));
+    breakdown.lastElementChild.append(editContribution);
+    breakdown.append(element('dt', 'cost-breakdown-total', 'Zahlungen pro Monat (Ø)'), element('dd', 'cost-breakdown-total', euros(monthlyTotal)));
+    panel.append(breakdown);
+  }
   if (costFilter === 'shared') {
     const budget = element('section', 'task-list-group');
     budget.append(element('h3', '', 'Monatliche Einzahlungen'));
@@ -1110,14 +1189,16 @@ function costsView() {
   }
   panel.append(element('h3', '', costFilter === 'shared' ? 'Ausgaben vom Haushaltskonto' : costFilter === 'total' ? 'Zahlungen von euch beiden' : costLabel(costFilter)),
     button(costFilter === 'shared' ? 'Ausgabe hinzufügen' : 'Fixkosten hinzufügen', () => openEditor('costs'), 'primary'));
-  const entries = data.costs.filter(cost => costFilter === 'total' ? cost.person !== 'shared' : cost.person === costFilter);
+  const entries = data.costs.filter(cost => costFilter === 'total' ? cost.person !== 'shared' : cost.person === costFilter && (!personal || !cost.contribution));
   if (!entries.length) panel.append(element('p', 'empty', 'Keine Fixkosten in dieser Auswahl.'));
   for (const cost of entries) {
     const row = element('div', 'row');
     const edit = button(cost.title, () => openEditor('costs', cost), 'item-title');
     edit.setAttribute('aria-label', cost.title + ' bearbeiten');
-    row.append(edit, element('span', 'badge ' + cost.person, costLabel(cost.person)),
-      element('span', 'cost-amount', euros(cost.amountCents) + ' ' + frequencyLabels[cost.frequency]));
+    const amount = element('div', 'cost-amount');
+    amount.append(element('strong', '', euros(cost.amountCents) + ' ' + frequencyLabels[cost.frequency]));
+    if (cost.frequency !== 'monthly') amount.append(element('span', 'time', euros(monthlyCostCents(cost)) + ' pro Monat (Ø)'));
+    row.append(edit, element('span', 'badge ' + cost.person, costLabel(cost.person)), amount);
     panel.append(row);
   }
   return panel;
@@ -1140,6 +1221,7 @@ function render() {
     sheet.append(notice);
     sheet.showModal();
   }
+  $('.recipe-dialog')?.showModal();
 }
 
 async function updatePushStatus() {
@@ -1155,6 +1237,7 @@ async function updatePushStatus() {
 }
 
 function changeView(next) {
+  if (next !== 'dishes') selectedDishId = undefined;
   if (next !== 'calendar') calendarDayOpen = false;
   view = next;
   if (next === 'today' && pushStatus) void updatePushStatus();

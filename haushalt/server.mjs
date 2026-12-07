@@ -93,7 +93,8 @@ function validEntry(entry, kind, existing) {
       || typeof entry.title !== 'string' || !entry.title.trim() || entry.title.length > 160
       || (entry.done !== undefined && typeof entry.done !== 'boolean') || entry.category !== undefined) return false;
   if (kind === 'shopping' || kind === 'taskLists') return true;
-  if (kind === 'dishes') return typeof entry.notes === 'string' && entry.notes.length <= 6000;
+  if (kind === 'dishes') return typeof entry.notes === 'string' && entry.notes.length <= 6000
+    && (entry.attachments === undefined || validAttachments(entry.attachments));
   if ((kind === 'calendar' || kind === 'tasks')
     && ((entry.notes !== undefined && (typeof entry.notes !== 'string' || entry.notes.length > 6000))
       || (entry.attachments !== undefined && !validEntryAttachments(entry.attachments, existing?.get(entry.id))))) return false;
@@ -135,7 +136,7 @@ function validEntryAttachments(files, previous) {
 }
 
 function attachmentReferences(data) {
-  return [...data.calendar, ...data.tasks].flatMap(entry => entry.attachments ?? []);
+  return [...data.calendar, ...data.tasks, ...(data.dishes ?? [])].flatMap(entry => entry.attachments ?? []);
 }
 
 function validData(data, previous) {

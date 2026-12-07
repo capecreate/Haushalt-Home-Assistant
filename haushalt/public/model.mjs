@@ -96,12 +96,18 @@ export function normalizeHousehold(data) {
     ...data,
     taskLists,
     tasks: data.tasks.map(task => task.listId ? task : { ...task, listId: taskLists[0].id }),
-    dishes: (data.dishes ?? []).map(({ id, title, notes }) => ({ id, title, notes: notes ?? '' })),
+    dishes: (data.dishes ?? []).map(({ id, title, notes, attachments }) => ({
+      id, title, notes: notes ?? '', ...(attachments && { attachments }),
+    })),
     costs: data.costs ?? [],
   };
 }
 
 export const paymentsPerYear = Object.freeze({ monthly: 12, quarterly: 4, annual: 1 });
+
+export function monthlyCostCents(cost) {
+  return cost.amountCents * paymentsPerYear[cost.frequency] / 12;
+}
 
 export function euroCents(value) {
   const match = /^(\d{1,7})(?:[,.](\d{1,2}))?$/.exec(value.trim());
