@@ -360,7 +360,7 @@ function openEditor(kind, item, occurrenceDay, birthday = Boolean(item?.birthday
   form.elements.listId.replaceChildren(...data.taskLists.map(list => new Option(list.title, list.id)));
   form.elements.listId.value = item?.listId ?? selectedList ?? data.taskLists[0].id;
   $('#date-field').hidden = birthday || (!isEvent && !isTask);
-  $('#person-field').hidden = !isEvent && !isTask && !isCost;
+  $('#person-field').hidden = birthday || (!isEvent && !isTask && !isCost);
   $('#task-reminder-field').hidden = !isTask;
   $('#date-label').textContent = isTask ? 'Fällig am' : 'Datum';
   form.elements.date.required = isEvent && !birthday;
@@ -638,7 +638,7 @@ function itemRow(kind, item, day) {
   if (kind === 'tasks' && view === 'today') {
     row.append(element('span', 'time', data.taskLists.find(list => list.id === item.listId)?.title));
   }
-  if (item.person) row.append(element('span', 'badge ' + item.person, people[item.person]));
+  if (item.person && !item.birthday) row.append(element('span', 'badge ' + item.person, people[item.person]));
   if (kind === 'tasks' && item.date) row.append(element('span', 'time', format(item.date, { day: 'numeric', month: 'short' })));
   if (item.reminders?.[$('#profile').value]) row.append(element('span', 'time', 'Erinnerung'));
   if (!item.birthday && (kind === 'calendar' || kind === 'tasks')) {
@@ -807,9 +807,9 @@ function todayView() {
   agenda.append(button('Termin hinzufügen', () => { selected = today; openEditor('calendar'); }, 'primary'));
   const birthdays = card('Geburtstage');
   const birthdayEntries = data.calendar.filter(entry => entry.birthday);
-  const birthdayDays = days.map(day => ({ day, entries: calendarEntriesOn(birthdayEntries, day, true) }))
+  const birthdayDays = days.slice(0, 1 + 5).map(day => ({ day, entries: calendarEntriesOn(birthdayEntries, day, true) }))
     .filter(group => group.entries.length);
-  if (!birthdayDays.length) birthdays.append(element('p', 'empty', 'Keine Geburtstage in den nächsten 30 Tagen.'));
+  if (!birthdayDays.length) birthdays.append(element('p', 'empty', 'Keine Geburtstage heute oder in den nächsten 5 Tagen.'));
   for (const { day, entries } of birthdayDays) {
     const group = element('section', 'agenda-day');
     group.append(element('h3', '', day === today ? 'Heute' : format(day, { weekday: 'long', day: 'numeric', month: 'long' })));
