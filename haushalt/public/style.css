@@ -134,7 +134,7 @@ dialog summary { font-weight: 600; }
 .event-chip {
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
+  text-overflow: clip;
   white-space: nowrap;
   line-height: 1.25;
   text-align: left;
