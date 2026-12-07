@@ -29,6 +29,11 @@ export function setReminder(item, person, value) {
   return { ...item, reminders };
 }
 
+export function calendarEntriesOn(entries, day, showBirthdays) {
+  return entries.filter(item => (showBirthdays || !item.birthday) && occursOn(item, day))
+    .sort((a, b) => (a.time || '').localeCompare(b.time || ''));
+}
+
 export function normalizeHousehold(data) {
   const taskLists = data.taskLists ?? [{ id: 'household', title: 'Haushalt' }];
   return {

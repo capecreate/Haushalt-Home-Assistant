@@ -92,6 +92,8 @@ function validEntry(entry, kind, existing) {
     && Object.hasOwn(paymentsPerYear, entry.frequency);
   if (kind === 'calendar') {
     if (!date(entry.date)) return false;
+    if (entry.birthday !== undefined && typeof entry.birthday !== 'boolean') return false;
+    if (entry.birthday && (entry.time || entry.repeat !== 'yearly' || entry.until)) return false;
     if (entry.excludedDates !== undefined && (!Array.isArray(entry.excludedDates) || !entry.excludedDates.every(date))) return false;
     if (entry.originalDate !== undefined && !date(entry.originalDate)) return false;
     if (entry.reminderSourceId !== undefined && (typeof entry.reminderSourceId !== 'string' || entry.reminderSourceId.length > 100)) return false;
@@ -212,6 +214,19 @@ createServer(async (request, response) => {
     if (path === '/api/state') {
       await serveState(request, response, profile);
       return;
+    }
+    if (path === '/api/calendar-preferences') {
+      const { searchParams } = new URL(request.url, origin);
+      const account = profile ?? searchParams.get('profile');
+      if (!['andi', 'elli'].includes(account)) return json(response, 400, null);
+      if (request.method === 'GET') return json(response, 200, store.readCalendarPreferences(account));
+      if (request.method !== 'POST') return json(response, 405, null);
+      if (!canWrite(request, profile)) return json(response, 403, null);
+      const name = searchParams.get('name');
+      const visible = searchParams.get('visible');
+      if (!['birthdays', 'vacations'].includes(name) || !['true', 'false'].includes(visible)) return json(response, 400, null);
+      store.writeCalendarPreference(account, name, visible === 'true');
+      return json(response, 200, null);
     }
     if (path === '/api/school-holidays' && request.method === 'GET') {
       json(response, 200, Object.values(store.readSchoolHolidays().years).flat());

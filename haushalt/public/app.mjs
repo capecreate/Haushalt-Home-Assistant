@@ -1,5 +1,5 @@
 import { publicDatesOn } from './public-dates.mjs';
-import { dateKey, shiftDay, occursOn, setReminder, normalizeHousehold, euroCents, fixedCostTotals, batchTitles, maxAttachmentBytes, maxAttachments, validAttachments, mergeIndependentEntries, changeSeriesOccurrence, changeSeriesFrom, changedEditorFields } from './model.mjs';
+import { dateKey, shiftDay, occursOn, calendarEntriesOn, setReminder, normalizeHousehold, euroCents, fixedCostTotals, batchTitles, maxAttachmentBytes, maxAttachments, validAttachments, mergeIndependentEntries, changeSeriesOccurrence, changeSeriesFrom, changedEditorFields } from './model.mjs';
 
 const $ = selector => document.querySelector(selector);
 const today = dateKey(new Date());
@@ -71,7 +71,54 @@ let monthView = true;
 let calendarMonth = today;
 let calendarReturnScroll;
 let showSchoolVacations = false;
+let showBirthdays = true;
 let additionalVacations = [];
+
+async function loadCalendarPreferences() {
+  const profile = $('#profile').value;
+  showBirthdays = true;
+  showSchoolVacations = false;
+  try {
+    const response = await fetch('api/calendar-preferences?' + new URLSearchParams({ profile }));
+    if (!response.ok) return;
+    const preferences = await response.json();
+    if ($('#profile').value !== profile) return;
+    showBirthdays = preferences.birthdays ?? true;
+    showSchoolVacations = preferences.vacations ?? false;
+    if (showSchoolVacations) await loadSchoolHolidays();
+  } catch {
+    // Keep the default filters if preferences cannot be loaded.
+  }
+}
+
+async function saveCalendarPreference(toggle, name) {
+  const profile = $('#profile').value;
+  const visible = toggle.checked;
+  toggle.disabled = true;
+  try {
+    const query = new URLSearchParams({ profile, name, visible });
+    const response = await fetch('api/calendar-preferences?' + query, {
+      method: 'POST',
+      headers: csrfToken ? { 'X-Haushalt-CSRF': csrfToken } : {},
+    });
+    if (!response.ok) throw new Error('Save failed');
+    if ($('#profile').value !== profile) return;
+    if (name === 'birthdays') showBirthdays = visible;
+    else {
+      showSchoolVacations = visible;
+      if (visible) await loadSchoolHolidays();
+    }
+    if (view === 'calendar') {
+      render();
+      $('#' + toggle.id)?.focus();
+    }
+  } catch {
+    toggle.checked = !visible;
+    announce('Die Kalenderanzeige konnte nicht gespeichert werden.');
+  } finally {
+    toggle.disabled = false;
+  }
+}
 
 async function loadSchoolHolidays() {
   try {
@@ -268,8 +315,9 @@ async function uploadAttachment(file) {
   return { name: file.name, id };
 }
 
-function openEditor(kind, item, occurrenceDay) {
-  editing = { kind, item, occurrenceDay, attachments: [...(item?.attachments ?? [])], pendingFiles: [], uploading: false };
+function openEditor(kind, item, occurrenceDay, birthday = Boolean(item?.birthday)) {
+  if (birthday) occurrenceDay = undefined;
+  editing = { kind, item, occurrenceDay, birthday, attachments: [...(item?.attachments ?? [])], pendingFiles: [], uploading: false };
   form.reset();
   $('#conflict-actions').hidden = true;
   $('#conflict-comparison').hidden = true;
@@ -286,9 +334,9 @@ function openEditor(kind, item, occurrenceDay) {
   const isDish = kind === 'dishes';
   const isList = kind === 'taskLists';
   const isCost = kind === 'costs';
-  const nouns = { calendar: 'Termin', tasks: 'Aufgabe', dishes: 'Gericht', shopping: 'Artikel', taskLists: 'Aufgabenliste', costs: 'Fixkostenposten' };
+  const nouns = { calendar: birthday ? 'Geburtstag' : 'Termin', tasks: 'Aufgabe', dishes: 'Gericht', shopping: 'Artikel', taskLists: 'Aufgabenliste', costs: 'Fixkostenposten' };
   $('#editor-heading').textContent = nouns[kind] + (item ? ' bearbeiten' : ' hinzufügen');
-  $('#time-field').hidden = !isEvent;
+  $('#time-field').hidden = !isEvent || birthday;
   $('#repeat-options').hidden = !isEvent;
   $('#reminder-options').hidden = !isEvent && !isTask;
   $('#reminder-field').hidden = !isEvent;
@@ -311,7 +359,7 @@ function openEditor(kind, item, occurrenceDay) {
   $('#date-field').hidden = !isEvent && !isTask;
   $('#person-field').hidden = !isEvent && !isTask && !isCost;
   $('#task-reminder-field').hidden = !isTask;
-  $('#date-label').textContent = isTask ? 'Fällig am' : 'Datum';
+  $('#date-label').textContent = birthday ? 'Geburtsdatum' : isTask ? 'Fällig am' : 'Datum';
   form.elements.date.required = isEvent;
   for (const field of ['title', 'date', 'time', 'repeat', 'until', 'person']) {
     form.elements[field].value = item?.[field] ?? (field === 'date' && isEvent ? selected : field === 'person' ? 'shared' : '');
@@ -367,12 +415,12 @@ function singleOccurrence(draft) {
 }
 
 function updateSeriesScope() {
-  const { kind, item, occurrenceDay } = editing;
+  const { kind, item, occurrenceDay, birthday } = editing;
   const single = singleOccurrence(editing);
   const following = followingOccurrences(editing);
   if (item?.repeat) form.elements.date.value = single || following ? occurrenceDay : item.date;
-  $('#repeat-options').hidden = kind !== 'calendar' || Boolean(single);
-  $('#remove').textContent = item?.repeat ? (single ? 'Nur diesen Termin löschen' : following ? 'Diesen und folgende löschen' : 'Serie löschen') : 'Löschen';
+  $('#repeat-options').hidden = kind !== 'calendar' || birthday || Boolean(single);
+  $('#remove').textContent = birthday ? 'Geburtstag löschen' : item?.repeat ? (single ? 'Nur diesen Termin löschen' : following ? 'Diesen und folgende löschen' : 'Serie löschen') : 'Löschen';
 }
 
 form.elements.seriesScope.addEventListener('change', updateSeriesScope);
@@ -442,6 +490,7 @@ form.addEventListener('submit', async event => {
   let entry = { ...item, id: item?.id ?? newId(), title };
   if (kind === 'calendar') {
     Object.assign(entry, { date: values.date, time: values.time, person: values.person, repeat: values.repeat, until: values.repeat ? values.until : '' });
+    if (draft.birthday) Object.assign(entry, { birthday: true, time: '', repeat: 'yearly', until: '' });
     entry = setReminder(entry, $('#profile').value, values.reminder);
   }
   if (kind === 'tasks') {
@@ -502,7 +551,7 @@ form.addEventListener('submit', async event => {
     $('#edit-error').textContent = $('#status').textContent || 'Speichern ist gerade nicht möglich. Deine Eingaben sind noch da.';
     return;
   }
-  if (kind === 'calendar' && (!item || single || following)) {
+  if (kind === 'calendar' && !draft.birthday && (!item || single || following)) {
     if (calendarReturnScroll === undefined && selected.slice(0, 7) !== entry.date.slice(0, 7)) calendarMonth = entry.date;
     selected = entry.date;
   }
@@ -555,6 +604,7 @@ function itemRow(kind, item, day) {
   const detail = button(kind === 'shopping' ? 'Bearbeiten' : item.title, () => openEditor(kind, item, day), 'item-title');
   detail.setAttribute('aria-label', item.title + ' bearbeiten');
   row.append(detail);
+  if (item.birthday) row.append(element('span', 'badge birthday', 'Geburtstag'));
   if (kind === 'tasks' && view === 'today') {
     row.append(element('span', 'time', data.taskLists.find(list => list.id === item.listId)?.title));
   }
@@ -569,8 +619,7 @@ function itemRow(kind, item, day) {
   return row;
 }
 
-const householdEventsOn = day => data.calendar.filter(item => occursOn(item, day))
-  .sort((a, b) => (a.time || '').localeCompare(b.time || ''));
+const householdEventsOn = day => calendarEntriesOn(data.calendar, day, showBirthdays);
 const visiblePublicDatesOn = day => publicDatesOn(day, additionalVacations).filter(entry => showSchoolVacations || entry.category !== 'vacation');
 const eventsOn = day => [...visiblePublicDatesOn(day), ...householdEventsOn(day)];
 
@@ -637,15 +686,16 @@ function calendarView() {
   vacationToggle.type = 'checkbox';
   vacationToggle.id = 'school-vacations';
   vacationToggle.checked = showSchoolVacations;
-  vacationToggle.addEventListener('change', async () => {
-    showSchoolVacations = vacationToggle.checked;
-    if (showSchoolVacations) await loadSchoolHolidays();
-    if (view !== 'calendar') return;
-    render();
-    $('#school-vacations')?.focus();
-  });
+  vacationToggle.addEventListener('change', () => saveCalendarPreference(vacationToggle, 'vacations'));
   vacationLabel.append(vacationToggle, element('span', 'badge vacation', publicLabels.vacation));
-  legend.append(element('span', 'badge holiday', publicLabels.holiday), vacationLabel);
+  const birthdayLabel = element('label', 'calendar-toggle');
+  const birthdayToggle = element('input');
+  birthdayToggle.type = 'checkbox';
+  birthdayToggle.id = 'show-birthdays';
+  birthdayToggle.checked = showBirthdays;
+  birthdayToggle.addEventListener('change', () => saveCalendarPreference(birthdayToggle, 'birthdays'));
+  birthdayLabel.append(birthdayToggle, element('span', 'badge birthday', 'Geburtstage'));
+  legend.append(element('span', 'badge holiday', publicLabels.holiday), vacationLabel, birthdayLabel);
   panel.append(toolbar, legend);
   const grid = element('div', 'calendar-grid ' + (monthView ? 'month' : 'week'));
   if (monthView) {
@@ -669,14 +719,17 @@ function calendarView() {
     cell.dataset.day = day;
     cell.setAttribute('aria-pressed', String(day === selected));
     if (day === today) cell.setAttribute('aria-current', 'date');
-    if (entries.length) cell.setAttribute('aria-description', entries.map(entry => (publicLabels[entry.category] ?? people[entry.person]) + ' – ' + entry.title).join(', '));
+    if (entries.length) cell.setAttribute('aria-description', entries.map(entry => (entry.birthday ? 'Geburtstag' : publicLabels[entry.category] ?? people[entry.person]) + ' – ' + entry.title).join(', '));
     cell.append(element('span', 'day-label', format(day, monthView ? { day: 'numeric' } : { weekday: 'short', day: 'numeric' })));
     if (day === today) cell.classList.add('current-day');
-    for (const entry of entries) {
-      const chip = element('span', 'event-chip ' + (entry.category ?? entry.person), entry.title);
+    const visibleEntries = monthView && compact ? entries.slice(0, 3) : entries;
+    for (const entry of visibleEntries) {
+      const chip = element('span', 'event-chip ' + (entry.birthday ? 'birthday' : entry.category ?? entry.person), entry.title);
       chip.title = entry.title;
       cell.append(chip);
     }
+    const remaining = entries.length - visibleEntries.length;
+    if (remaining) cell.append(element('span', 'calendar-overflow', '+' + remaining + ' weitere'));
     grid.append(cell);
   }
   panel.append(grid);
@@ -684,7 +737,7 @@ function calendarView() {
   const addEvent = button('Termin hinzufügen', () => openEditor('calendar'), 'primary');
   addEvent.id = 'add-calendar-event';
   const dayActions = element('div', 'toolbar calendar-day-actions');
-  dayActions.append(addEvent, button(monthView ? '↑ Zum Monatsraster' : '↑ Zum Wochenraster', () => {
+  dayActions.append(addEvent, button('Geburtstag hinzufügen', () => openEditor('calendar', undefined, undefined, true)), button(monthView ? '↑ Zum Monatsraster' : '↑ Zum Wochenraster', () => {
     const day = $('.day[data-day="' + selected + '"]') ?? $('#calendar-view-switch');
     if (calendarReturnScroll === undefined) day.focus();
     else { day.focus({ preventScroll: true }); window.scrollTo(0, calendarReturnScroll); }
@@ -809,9 +862,14 @@ function listView(kind) {
       option.setAttribute('aria-pressed', String(current));
       picker.append(option);
     }
-    panel.append(picker);
+    const listGroup = element('section', 'task-list-group');
+    const listHeading = element('h3', '', 'Vorhandene Aufgabenlisten');
+    listHeading.id = 'task-list-heading';
+    listGroup.setAttribute('aria-labelledby', listHeading.id);
+    listGroup.append(listHeading, picker);
     toolbar.append(button('Neue Liste', () => openEditor('taskLists')), button('Liste umbenennen', () => openEditor('taskLists', activeList)));
-    panel.append(toolbar);
+    listGroup.append(toolbar);
+    panel.append(listGroup);
     const taskActions = element('div', 'toolbar');
     const filter = button('Meine Aufgaben', () => { taskFilter = !taskFilter; render(); $('.task-filter').focus(); }, 'task-filter');
     filter.setAttribute('aria-pressed', String(taskFilter));
@@ -926,11 +984,15 @@ function changeView(next) {
 }
 
 for (const node of document.querySelectorAll('[data-view]')) node.addEventListener('click', () => changeView(node.dataset.view));
-$('#profile').addEventListener('change', render);
+$('#profile').addEventListener('change', async () => {
+  await loadCalendarPreferences();
+  render();
+});
 if (matchMedia('(min-width: 900px)').matches) view = 'calendar';
 try {
   $('#view').textContent = 'Haushalt wird geladen …';
   await initialize();
+  await loadCalendarPreferences();
   render();
 } catch {
   $('#view').textContent = 'Haushalt konnte nicht geladen werden. Lade die Seite erneut.';

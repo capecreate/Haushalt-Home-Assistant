@@ -82,6 +82,8 @@ dialog form { display: grid; gap: .7rem; }
 }
 .holiday { color: #812c30; background: #fae0dc; }
 .vacation { color: #633d07; background: #f7e7b6; }
+.birthday { color: #304609; background: #dcedaa; }
+.calendar-overflow { color: var(--muted); font-size: .68rem; font-weight: 700; }
 .legend { display: flex; flex-wrap: wrap; gap: .35rem; }
 .public-title { flex: 1 1 8rem; overflow-wrap: anywhere; padding: .4rem .25rem; }
 
@@ -96,6 +98,15 @@ dialog details { border-top: 1px solid var(--line); }
 dialog details label + label { margin-top: .55rem; }
 dialog summary { font-weight: 600; }
 .task-lists { min-width: 0; max-width: 100%; }
+.task-list-group {
+  display: grid;
+  gap: .55rem;
+  padding: .8rem;
+  border: 1px solid var(--line);
+  border-radius: .85rem;
+  background: #eff5ef;
+}
+.task-list-group h3 { margin: 0; font-size: .95rem; }
 .task-list-option { overflow-wrap: anywhere; min-width: 0; }
 .task-list-option[aria-pressed=true] { border-color: var(--accent); }
 .agenda-day, .dish { width: 100%; min-width: 0; }
