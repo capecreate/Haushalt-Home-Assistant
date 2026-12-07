@@ -7,7 +7,8 @@ const today = dateKey(new Date());
 const batchLabels = { tasks: 'Aufgaben', dishes: 'Gerichte', shopping: 'Artikel' };
 const labels = { today: 'Heute', calendar: 'Kalender', tasks: 'Aufgaben', shopping: 'Einkauf', dishes: 'Gerichte', costs: 'Fixkosten' };
 const people = { andi: 'Person 1', elli: 'Person 2', shared: 'Gemeinsam' };
-const publicLabels = { holiday: 'Feiertag AT', vacation: 'Schulferien OÖ' };
+const publicLabels = { holiday: 'Feiertag', vacation: 'Schulferien OÖ' };
+const calendarChipLabels = { holiday: 'Feiertag', vacation: 'Ferien' };
 const storageKey = 'haushalt-v1';
 const seed = {
   calendar: [
@@ -753,12 +754,17 @@ function calendarView() {
     if (day === today) cell.classList.add('current-day');
     const visibleEntries = monthView && compact ? entries.slice(0, 3) : entries;
     for (const entry of visibleEntries) {
-      const chip = element('span', 'event-chip ' + (entry.birthday ? 'birthday' : entry.category ?? entry.person), entry.title);
-      chip.title = entry.title;
+      const chip = element('span', 'event-chip ' + (entry.birthday ? 'birthday' : entry.category ?? entry.person),
+        calendarChipLabels[entry.category] ?? entry.title);
+      if (!entry.category) chip.title = entry.title;
       cell.append(chip);
     }
     const remaining = entries.length - visibleEntries.length;
-    if (remaining) cell.append(element('span', 'calendar-overflow', '+' + remaining + ' weitere'));
+    if (remaining) {
+      const overflow = element('span', 'calendar-overflow', '+' + remaining);
+      overflow.setAttribute('aria-hidden', 'true');
+      cell.append(overflow);
+    }
     grid.append(cell);
   }
   panel.append(grid);
@@ -791,13 +797,25 @@ function calendarView() {
 function todayView() {
   const wrapper = element('div', 'today-grid');
   const agenda = card('Termine');
-  const nextDay = Array.from({ length: 31 }, (_, index) => shiftDay(today, index)).find(day => householdEventsOn(day).length);
+  const days = Array.from({ length: 31 }, (_, index) => shiftDay(today, index));
+  const nextDay = days.find(day => calendarEntriesOn(data.calendar, day, false).length);
   if (nextDay && nextDay !== today) {
     agenda.append(element('p', 'empty', 'Heute keine Termine. Als Nächstes: ' + format(nextDay, { dateStyle: 'full' })));
   }
-  const entries = [...visiblePublicDatesOn(today), ...(nextDay ? householdEventsOn(nextDay) : [])];
+  const entries = [...visiblePublicDatesOn(today), ...(nextDay ? calendarEntriesOn(data.calendar, nextDay, false) : [])];
   list(agenda, 'calendar', entries, 'Keine Termine in den nächsten 31 Tagen.', nextDay);
   agenda.append(button('Termin hinzufügen', () => { selected = today; openEditor('calendar'); }, 'primary'));
+  const birthdays = card('Geburtstage');
+  const birthdayEntries = data.calendar.filter(entry => entry.birthday);
+  const birthdayDays = days.map(day => ({ day, entries: calendarEntriesOn(birthdayEntries, day, true) }))
+    .filter(group => group.entries.length);
+  if (!birthdayDays.length) birthdays.append(element('p', 'empty', 'Keine Geburtstage in den nächsten 30 Tagen.'));
+  for (const { day, entries } of birthdayDays) {
+    const group = element('section', 'agenda-day');
+    group.append(element('h3', '', day === today ? 'Heute' : format(day, { weekday: 'long', day: 'numeric', month: 'long' })));
+    list(group, 'calendar', entries, '', day);
+    birthdays.append(group);
+  }
   const tasks = card('Fällige Aufgaben');
   list(tasks, 'tasks', data.tasks.filter(item => !item.done && item.date && item.date <= today), 'Keine Aufgaben fällig.');
   tasks.append(button('Aufgabe hinzufügen', () => openEditor('tasks')));
@@ -805,7 +823,7 @@ function todayView() {
   const count = data.shopping.filter(item => !item.done).length;
   shopping.append(element('p', 'empty', count + (count === 1 ? ' offener Artikel' : ' offene Artikel')),
     button('Einkaufsliste öffnen', () => changeView('shopping')));
-  wrapper.append(agenda, tasks, shopping);
+  wrapper.append(agenda, birthdays, tasks, shopping);
   if (pushStatus) {
     const notifications = card('Handy-Push');
     const status = element('p', 'time');

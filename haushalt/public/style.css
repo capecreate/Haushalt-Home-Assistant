@@ -131,13 +131,20 @@ dialog summary { font-weight: 600; }
 .row:has(.shopping-toggle) .item-title { flex: 0 0 auto; font-size: .86rem; padding-inline: .5rem; }
 .shopping-toggle:has(input:checked) span { text-decoration: line-through; color: var(--muted); }
 
-.event-chip { white-space: normal; overflow-wrap: anywhere; line-height: 1.25; text-align: left; }
+.event-chip {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 1.25;
+  text-align: left;
+}
+.month .event-chip { border-radius: .25rem; padding: .12rem .16rem; }
 @media (max-width: 699px) {
   .calendar-grid { gap: .12rem; }
   .day { gap: .15rem; padding: .25rem .08rem; }
   .day-label { font-size: .7rem; }
   .event-chip { font-size: .68rem; padding: .12rem .16rem; }
-  .month .event-chip { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 }
 @media (min-width: 900px) {
   body { grid-template-columns: 8rem minmax(0, 1fr); }
@@ -249,5 +256,4 @@ main .card .empty { line-height: 1.45; }
 @media (max-width: 599px) {
   .calendar-card { margin-inline: -.15rem; }
   .calendar-grid .event-chip { line-height: 1.15; padding: .12rem .11rem; }
-  .month .event-chip { -webkit-line-clamp: 3; }
 }
