@@ -8,6 +8,7 @@ import { refreshSchoolHolidays } from './school-holidays.mjs';
 import { normalizeHousehold, paymentsPerYear, validAttachments, maxAttachmentBytes, maxAttachments, validCalendarEndTime } from './public/model.mjs';
 
 import { ingressProfile, isolateReminders, mergeReminders } from './ingress.mjs';
+import { retainRecentCompleted } from './public/model.mjs';
 
 const ingress = process.env.HAUSHALT_INGRESS === '1';
 const options = ingress ? JSON.parse(await readFile('/data/options.json', 'utf8')) : {};
@@ -25,6 +26,16 @@ if (existing && attachmentReferences(existing.data).some(file => typeof file.con
       : file) }),
   }));
   store.write(existing.revision, { ...existing.data, calendar: migrate('calendar'), tasks: migrate('tasks') });
+}
+const initialState = store.read();
+const taskListOf = task => task.listId;
+if (initialState) {
+  const data = normalizeHousehold(initialState.data);
+  const shopping = retainRecentCompleted(data.shopping);
+  const tasks = retainRecentCompleted(data.tasks, data.tasks, taskListOf);
+  if (shopping.length < data.shopping.length || tasks.length < data.tasks.length) {
+    store.write(initialState.revision, { ...data, shopping, tasks });
+  }
 }
 const csrfTokens = ingress ? { andi: randomBytes(32).toString('hex'), elli: randomBytes(32).toString('hex') } : {};
 const profileLabels = { andi: options.andi_label || 'Person 1', elli: options.elli_label || 'Person 2' };
@@ -206,6 +217,9 @@ async function serveState(request, response, profile) {
     return json(response, 400, null);
   }
   const data = normalizeHousehold(Object.fromEntries(kinds.map(kind => [kind, input.data[kind]])));
+  const previous = current && normalizeHousehold(current.data);
+  data.shopping = retainRecentCompleted(data.shopping, previous?.shopping);
+  data.tasks = retainRecentCompleted(data.tasks, previous?.tasks, taskListOf);
   const next = store.write(input.revision, profile ? mergeReminders(data, current.data, profile) : data);
   return json(response, next ? 200 : 409, responseState(next, profile));
 }
@@ -231,7 +245,7 @@ createServer(async (request, response) => {
       if (!canWrite(request, profile)) return json(response, 403, null);
       const name = searchParams.get('name');
       const visible = searchParams.get('visible');
-      if (!['birthdays', 'vacations'].includes(name) || !['true', 'false'].includes(visible)) return json(response, 400, null);
+      if (!['birthdays', 'vacations', 'tasks'].includes(name) || !['true', 'false'].includes(visible)) return json(response, 400, null);
       store.writeCalendarPreference(account, name, visible === 'true');
       return json(response, 200, null);
     }

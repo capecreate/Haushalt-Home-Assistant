@@ -1,5 +1,5 @@
 import { publicDatesOn } from './public-dates.mjs';
-import { swapOpenTasks } from './model.mjs';
+import { moveOpenTask, calendarTasksOn } from './model.mjs';
 import { birthdayAge, birthdayDate } from './model.mjs';
 import { dateKey, shiftDay, occursOn, calendarEntriesOn, validCalendarEndTime, setReminder, normalizeHousehold, euroCents, fixedCostTotals, batchTitles, maxAttachmentBytes, maxAttachments, validAttachments, mergeIndependentEntries, changeSeriesOccurrence, changeSeriesFrom, changedEditorFields } from './model.mjs';
 
@@ -9,7 +9,7 @@ const batchLabels = { tasks: 'Aufgaben', dishes: 'Gerichte', shopping: 'Artikel'
 const labels = { today: 'Heute', calendar: 'Kalender', tasks: 'Aufgaben', shopping: 'Einkauf', dishes: 'Gerichte', costs: 'Fixkosten' };
 const people = { andi: 'Person 1', elli: 'Person 2', shared: 'Gemeinsam' };
 const costLabel = key => key === 'shared' ? 'Haushaltskonto' : key === 'total' ? 'Gesamtkosten' : people[key];
-const publicLabels = { holiday: 'Feiertag', vacation: 'Schulferien OÖ' };
+const publicLabels = { holiday: 'Feiertag', vacation: 'Schulferien OÖ', 'due-task': 'Aufgabe' };
 const calendarChipLabels = { holiday: 'Feiertag', vacation: 'Ferien' };
 const storageKey = 'haushalt-v1';
 const seed = {
@@ -31,7 +31,6 @@ let saving = false;
 let view = 'today';
 let selected = today;
 let taskFilter = false;
-let sortingTasks = false;
 let costFilter = 'total';
 const frequencyLabels = { monthly: 'monatlich', quarterly: 'vierteljährlich', annual: 'jährlich' };
 const currency = new Intl.NumberFormat('de-AT', { style: 'currency', currency: 'EUR' });
@@ -77,11 +76,13 @@ let calendarMonth = today;
 let calendarReturnScroll;
 let showSchoolVacations = false;
 let showBirthdays = true;
+let showCalendarTasks = false;
 let additionalVacations = [];
 
 async function loadCalendarPreferences() {
   const profile = $('#profile').value;
   showBirthdays = true;
+  showCalendarTasks = false;
   showSchoolVacations = false;
   try {
     const response = await fetch('api/calendar-preferences?' + new URLSearchParams({ profile }));
@@ -89,6 +90,7 @@ async function loadCalendarPreferences() {
     const preferences = await response.json();
     if ($('#profile').value !== profile) return;
     showBirthdays = preferences.birthdays ?? true;
+    showCalendarTasks = preferences.tasks ?? false;
     showSchoolVacations = preferences.vacations ?? false;
     if (showSchoolVacations) await loadSchoolHolidays();
   } catch {
@@ -109,6 +111,7 @@ async function saveCalendarPreference(toggle, name) {
     if (!response.ok) throw new Error('Save failed');
     if ($('#profile').value !== profile) return;
     if (name === 'birthdays') showBirthdays = visible;
+    else if (name === 'tasks') showCalendarTasks = visible;
     else {
       showSchoolVacations = visible;
       if (visible) await loadSchoolHolidays();
@@ -658,11 +661,12 @@ function itemRow(kind, item, day) {
 
 const householdEventsOn = day => calendarEntriesOn(data.calendar, day, showBirthdays);
 const visiblePublicDatesOn = day => publicDatesOn(day, additionalVacations).filter(entry => showSchoolVacations || entry.category !== 'vacation');
-const eventsOn = day => [...visiblePublicDatesOn(day), ...householdEventsOn(day)];
+const eventsOn = day => [...visiblePublicDatesOn(day), ...householdEventsOn(day),
+  ...calendarTasksOn(data.tasks, day, showCalendarTasks).map(task => ({ title: task.title, task, category: 'due-task' }))];
 
 function list(section, kind, entries, empty, day) {
   if (!entries.length) section.append(element('p', 'empty', empty));
-  for (const entry of entries) section.append(itemRow(kind, entry, day));
+  for (const entry of entries) section.append(entry.task ? itemRow('tasks', entry.task) : itemRow(kind, entry, day));
 }
 
 function calendarView() {
@@ -732,7 +736,14 @@ function calendarView() {
   birthdayToggle.checked = showBirthdays;
   birthdayToggle.addEventListener('change', () => saveCalendarPreference(birthdayToggle, 'birthdays'));
   birthdayLabel.append(birthdayToggle, element('span', 'badge birthday', 'Geburtstage'));
-  legend.append(element('span', 'badge holiday', publicLabels.holiday), vacationLabel, birthdayLabel);
+  const taskLabel = element('label', 'calendar-toggle');
+  const taskToggle = element('input');
+  taskToggle.type = 'checkbox';
+  taskToggle.id = 'show-calendar-tasks';
+  taskToggle.checked = showCalendarTasks;
+  taskToggle.addEventListener('change', () => saveCalendarPreference(taskToggle, 'tasks'));
+  taskLabel.append(taskToggle, element('span', 'badge due-task', 'Aufgaben'));
+  legend.append(element('span', 'badge holiday', publicLabels.holiday), vacationLabel, birthdayLabel, taskLabel);
   panel.append(toolbar, legend);
   const grid = element('div', 'calendar-grid ' + (monthView ? 'month' : 'week'));
   if (monthView) {
@@ -751,7 +762,7 @@ function calendarView() {
       render();
       $('#add-calendar-event').focus();
     }, 'day');
-    cell.setAttribute('aria-label', format(day, { dateStyle: 'full' }) + ', ' + entries.length + (entries.length === 1 ? ' Termin' : ' Termine'));
+    cell.setAttribute('aria-label', format(day, { dateStyle: 'full' }) + ', ' + entries.length + (entries.length === 1 ? ' Eintrag' : ' Einträge'));
     if (monthView && day.slice(0, 7) !== base.slice(0, 7)) cell.classList.add('outside-month');
     cell.dataset.day = day;
     cell.setAttribute('aria-pressed', String(day === selected));
@@ -911,7 +922,6 @@ function listView(kind) {
       const count = data.tasks.filter(task => task.listId === list.id && !task.done).length;
       const option = button(list.title + ' (' + count + ')', () => {
         selectedList = list.id;
-        sortingTasks = false;
         render();
         $('.task-lists [aria-pressed=true]').focus();
       }, 'task-list-option');
@@ -928,57 +938,84 @@ function listView(kind) {
     listGroup.append(toolbar);
     panel.append(listGroup);
     const taskActions = element('div', 'toolbar');
-    const filter = button('Meine Aufgaben', () => { taskFilter = !taskFilter; sortingTasks = false; render(); $('.task-filter').focus(); }, 'task-filter');
+    const filter = button('Meine Aufgaben', () => { taskFilter = !taskFilter; render(); $('.task-filter').focus(); }, 'task-filter');
     filter.setAttribute('aria-pressed', String(taskFilter));
     taskActions.append(button('Aufgabe hinzufügen', () => openEditor(kind), 'primary'), filter);
-    if (open.length > 1 || sortingTasks) {
-      taskActions.append(button(sortingTasks ? 'Sortieren beenden' : 'Reihenfolge ändern', () => {
-        sortingTasks = !sortingTasks;
-        render();
-        $('.task-sort-toggle').focus();
-      }, 'task-sort-toggle'));
-    }
     panel.append(taskActions);
   }
-  if (shopping || !sortingTasks || !open.length) {
+  if (shopping || open.length < 2) {
     list(panel, kind, open, shopping ? 'Die Einkaufsliste ist leer.' : 'Keine offenen Aufgaben.');
   } else {
     open.forEach((item, index) => {
       const row = itemRow(kind, item);
-      const controls = element('div', 'toolbar task-order');
-      controls.dataset.taskId = item.id;
-      for (const [direction, offset, arrow] of [['nach oben', -1, '↑'], ['nach unten', 1, '↓']]) {
-        const neighbor = open[index + offset];
-        const move = button(arrow, async () => {
-          const reorder = tasks => swapOpenTasks(tasks, activeList.id, item.id, neighbor.id);
-          const next = reorder(data.tasks);
-          if (!next || !await save('tasks', next, undefined, undefined, (_previous, _desired, latest) => {
-            const reordered = reorder(latest);
-            if (!reordered) return null;
-            const from = latest.findIndex(task => task.id === item.id);
-            const to = latest.findIndex(task => task.id === neighbor.id);
-            return Math.sign(to - from) === offset ? reordered : latest;
-          })) return;
-          if (view === 'tasks') {
-            render();
-            const group = [...document.querySelectorAll('.task-order')].find(node => node.dataset.taskId === item.id);
-            (group?.querySelector('button:not(:disabled)') ?? $('.task-sort-toggle'))?.focus();
-          }
-          announce('Reihenfolge gespeichert.');
-        });
-        move.setAttribute('aria-label', item.title + ' ' + direction + ' verschieben');
-        move.disabled = !neighbor;
-        controls.append(move);
+      row.dataset.sortIndex = index;
+      const handle = element('button', 'task-grip', '⋮⋮');
+      handle.type = 'button';
+      handle.setAttribute('aria-label', item.title + ' verschieben. Pfeil nach oben oder unten drücken oder ziehen.');
+      const moveTo = async targetIndex => {
+        if (targetIndex === index || !open[targetIndex]) return;
+        const ids = open.map(task => task.id);
+        const reorder = tasks => moveOpenTask(tasks, activeList.id, item.id, ids[targetIndex], Math.sign(targetIndex - index), ids);
+        const next = reorder(data.tasks);
+        if (!next || !await save('tasks', next, undefined, undefined, (_previous, _desired, latest) => reorder(latest))) return;
+        if (view === 'tasks') {
+          render();
+          [...document.querySelectorAll('.task-grip')].find(node => node.dataset.taskId === item.id)?.focus();
+        }
+        announce('Reihenfolge gespeichert.');
+      };
+      handle.dataset.taskId = item.id;
+      const actions = element('div', 'toolbar task-move-actions');
+      actions.hidden = true;
+      handle.setAttribute('aria-expanded', 'false');
+      for (const [label, offset] of [['Nach oben', -1], ['Nach unten', 1]]) {
+        const action = button(label, () => moveTo(index + offset));
+        action.disabled = !open[index + offset];
+        actions.append(action);
       }
-      row.append(controls);
+      let dragged = false;
+      handle.addEventListener('click', () => {
+        if (dragged) return;
+        actions.hidden = !actions.hidden;
+        handle.setAttribute('aria-expanded', String(!actions.hidden));
+      });
+      handle.addEventListener('keydown', event => {
+        if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+        event.preventDefault();
+        moveTo(index + (event.key === 'ArrowUp' ? -1 : 1));
+      });
+      let target;
+      handle.addEventListener('pointerdown', event => {
+        if (event.button !== 0 || !event.isPrimary) return;
+        dragged = false;
+        handle.setPointerCapture(event.pointerId);
+        row.classList.add('task-dragging');
+      });
+      handle.addEventListener('pointermove', event => {
+        if (!handle.hasPointerCapture(event.pointerId)) return;
+        target?.classList.remove('task-drop-target');
+        const candidate = document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-sort-index]');
+        target = candidate !== row && panel.contains(candidate) ? candidate : null;
+        if (target) dragged = true;
+        target?.classList.add('task-drop-target');
+      });
+      handle.addEventListener('pointerup', event => {
+        if (handle.hasPointerCapture(event.pointerId) && target) moveTo(Number(target.dataset.sortIndex));
+      });
+      handle.addEventListener('lostpointercapture', () => {
+        row.classList.remove('task-dragging');
+        target?.classList.remove('task-drop-target');
+        target = null;
+      });
+      row.append(handle, actions);
       panel.append(row);
     });
   }
   const completed = entries.filter(item => item.done);
   if (completed.length) {
     const group = element('details');
-    group.append(element('summary', '', 'Erledigt (' + completed.length + ')'));
-    list(group, kind, completed, '');
+    group.append(element('summary', '', (shopping ? 'Zuletzt abgehakt' : 'Erledigt') + ' (' + completed.length + ')'));
+    list(group, kind, completed.reverse(), '');
     panel.append(group);
   }
   return panel;

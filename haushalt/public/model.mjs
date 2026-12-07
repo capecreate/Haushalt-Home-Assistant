@@ -34,14 +34,42 @@ export function calendarEntriesOn(entries, day, showBirthdays) {
     .sort((a, b) => (a.time || '').localeCompare(b.time || ''));
 }
 
-export function swapOpenTasks(tasks, listId, firstId, secondId) {
-  const indexOf = id => tasks.findIndex(task => task.id === id && task.listId === listId && !task.done);
-  const first = indexOf(firstId);
-  const second = indexOf(secondId);
-  if (first < 0 || second < 0 || first === second) return null;
-  const reordered = [...tasks];
-  [reordered[first], reordered[second]] = [reordered[second], reordered[first]];
-  return reordered;
+export function calendarTasksOn(tasks, day, visible) {
+  return visible ? tasks.filter(task => !task.done && task.date === day) : [];
+}
+
+export function moveOpenTask(tasks, listId, taskId, targetId, direction, visibleIds) {
+  const visible = new Set(visibleIds);
+  const eligible = task => task.listId === listId && !task.done && visible.has(task.id);
+  const ordered = tasks.filter(eligible);
+  const from = ordered.findIndex(task => task.id === taskId);
+  const to = ordered.findIndex(task => task.id === targetId);
+  if (from < 0 || to < 0 || from === to) return null;
+  if (Math.sign(to - from) !== direction) return tasks;
+  ordered.splice(to, 0, ordered.splice(from, 1)[0]);
+  let index = 0;
+  return tasks.map(task => eligible(task) ? ordered[index++] : task);
+}
+
+export function retainRecentCompleted(items, previous = items, groupOf = () => '') {
+  const completed = new Map(items.filter(item => item.done).map(item => [item.id, item]));
+  const ordered = [];
+  for (const item of previous) {
+    const current = completed.get(item.id);
+    if (!item.done || !current || groupOf(item) !== groupOf(current)) continue;
+    ordered.push(current);
+    completed.delete(item.id);
+  }
+  ordered.push(...completed.values());
+  const counts = new Map();
+  const recent = ordered.reverse().filter(item => {
+    const group = groupOf(item);
+    const count = counts.get(group) ?? 0;
+    if (count === 5) return false;
+    counts.set(group, count + 1);
+    return true;
+  });
+  return [...items.filter(item => !item.done), ...recent.reverse()];
 }
 
 export function validCalendarEndTime(time, endTime) {
