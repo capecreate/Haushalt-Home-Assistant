@@ -780,6 +780,24 @@ function calendarView() {
   panel.append(toolbar);
   const grid = element('div', 'calendar-grid ' + (monthView ? 'month' : 'week'));
   if (monthView) {
+    let swipeStart;
+    grid.addEventListener('pointerdown', event => {
+      if (event.pointerType === 'touch' && event.isPrimary) {
+        swipeStart = { id: event.pointerId, x: event.clientX, y: event.clientY };
+      } else if (event.pointerType === 'touch') swipeStart = undefined;
+    });
+    grid.addEventListener('pointercancel', () => { swipeStart = undefined; });
+    grid.addEventListener('pointerup', event => {
+      if (event.pointerId !== swipeStart?.id) return;
+      const horizontal = event.clientX - swipeStart.x;
+      const vertical = event.clientY - swipeStart.y;
+      swipeStart = undefined;
+      if (Math.abs(horizontal) >= 55 && Math.abs(horizontal) > Math.abs(vertical) * 1.5) {
+        navigate(horizontal < 0 ? 1 : -1);
+      }
+    });
+  }
+  if (monthView) {
     for (let index = 0; index < 7; index++) {
       const header = element('span', 'calendar-weekday', format(shiftDay(firstDay, index), { weekday: 'short' }));
       header.setAttribute('aria-hidden', 'true');

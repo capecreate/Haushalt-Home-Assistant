@@ -50,6 +50,7 @@ nav button[aria-current], button[aria-pressed=true] { background: #dceadd; color
 label:has(> input), dialog label { display: grid; gap: .25rem; min-width: 0; }
 input, select { max-width: 100%; }
 .calendar-grid { width: 100%; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .22rem; }
+.calendar-grid.month { touch-action: pan-y pinch-zoom; }
 .day { display: flex; flex-direction: column; min-width: 0; align-items: stretch; gap: .25rem; padding: .3rem .15rem; text-align: center; }
 .day-label { font-size: .75rem; }
 .day[aria-current=date] .day-label { text-decoration: underline; text-underline-offset: .15em; }
