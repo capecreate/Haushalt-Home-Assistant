@@ -349,7 +349,7 @@ function openEditor(kind, item, occurrenceDay, birthday = Boolean(item?.birthday
   const isDish = kind === 'dishes';
   const isList = kind === 'taskLists';
   const isCost = kind === 'costs';
-  const nouns = { calendar: birthday ? 'Geburtstag' : 'Termin', tasks: 'Aufgabe', dishes: 'Gericht', shopping: 'Artikel', taskLists: 'Aufgabenliste', costs: 'Fixkostenposten' };
+  const nouns = { calendar: birthday ? 'Geburtstag' : 'Termin', tasks: 'Aufgabe', dishes: 'Gericht', shopping: 'Artikel', taskLists: 'Liste', costs: 'Fixkostenposten' };
   $('#editor-heading').textContent = contributionPerson ? 'Monatliche Einzahlung · ' + people[contributionPerson]
     : nouns[kind] + (item ? ' bearbeiten' : ' hinzufügen');
   $('#time-field').hidden = !isEvent || birthday;
@@ -360,6 +360,9 @@ function openEditor(kind, item, occurrenceDay, birthday = Boolean(item?.birthday
   $('#repeat-options').open = Boolean(item?.repeat);
   $('#reminder-options').open = Boolean(item?.reminders?.[$('#profile').value]);
   $('#list-field').hidden = !isTask;
+  $('#list-type-field').hidden = !isList;
+  $('#list-type-help').hidden = !isList;
+  form.elements.listType.value = item?.type ?? 'tasks';
   $('#amount-field').hidden = !isCost;
   $('#frequency-field').hidden = !isCost || Boolean(contributionPerson);
   form.elements.amount.required = isCost;
@@ -474,6 +477,20 @@ $('#conflict-overwrite').addEventListener('click', () => {
 form.elements.repeat.addEventListener('change', () => { $('#until-field').hidden = editing.kind !== 'calendar' || !form.elements.repeat.value; });
 editor.addEventListener('cancel', event => { if (editing?.uploading) event.preventDefault(); });
 $('#cancel').addEventListener('click', () => editor.close());
+function onEditorBackdrop(event) {
+  if (event.target !== editor) return false;
+  const { top, right, bottom, left } = editor.getBoundingClientRect();
+  return event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom;
+}
+
+let editorBackdropPressed = false;
+editor.addEventListener('pointerdown', event => { editorBackdropPressed = onEditorBackdrop(event); });
+editor.addEventListener('pointercancel', () => { editorBackdropPressed = false; });
+editor.addEventListener('click', event => {
+  const dismiss = editorBackdropPressed && onEditorBackdrop(event);
+  editorBackdropPressed = false;
+  if (dismiss && editing?.kind === 'calendar' && !editing.uploading && !saving) editor.close();
+});
 async function removeEntry() {
   const draft = editing;
   const { kind, item, occurrenceDay } = draft;
@@ -516,6 +533,7 @@ form.addEventListener('submit', async event => {
     return;
   }
   let entry = { ...item, id: item?.id ?? newId(), title };
+  if (kind === 'taskLists') entry.type = values.listType;
   if (kind === 'calendar') {
     if (!draft.birthday && !validCalendarEndTime(values.time, values.endTime)) {
       $('#edit-error').textContent = values.time ? 'Die Bis-Uhrzeit muss am selben Tag nach der Von-Uhrzeit liegen.' : 'Gib zuerst eine Von-Uhrzeit ein.';
@@ -993,12 +1011,12 @@ function listView(kind) {
     for (const list of data.taskLists) {
       const current = list.id === activeList.id;
       const count = data.tasks.filter(task => task.listId === list.id && !task.done).length;
-      const option = button(list.title + ' (' + count + ')', () => {
+      const option = button(list.title + (list.type === 'checklist' ? ' · Checkliste' : '') + ' (' + count + ')', () => {
         selectedList = list.id;
         render();
         $('.task-lists [aria-pressed=true]').focus();
       }, 'task-list-option');
-      option.setAttribute('aria-label', list.title + ', ' + count + ' offen');
+      option.setAttribute('aria-label', list.title + ', ' + (list.type === 'checklist' ? 'Checkliste' : 'Aufgabenliste') + ', ' + count + ' offen');
       option.setAttribute('aria-pressed', String(current));
       picker.append(option);
     }
@@ -1007,7 +1025,7 @@ function listView(kind) {
     listHeading.id = 'task-list-heading';
     listGroup.setAttribute('aria-labelledby', listHeading.id);
     listGroup.append(listHeading, picker);
-    toolbar.append(button('Neue Liste', () => openEditor('taskLists')), button('Liste umbenennen', () => openEditor('taskLists', activeList)));
+    toolbar.append(button('Neue Liste', () => openEditor('taskLists')), button('Liste bearbeiten', () => openEditor('taskLists', activeList)));
     listGroup.append(toolbar);
     panel.append(listGroup);
     const taskActions = element('div', 'toolbar');

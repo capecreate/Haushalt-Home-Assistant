@@ -8,7 +8,7 @@ import { refreshSchoolHolidays } from './school-holidays.mjs';
 import { normalizeHousehold, paymentsPerYear, validAttachments, maxAttachmentBytes, maxAttachments, validCalendarEndTime } from './public/model.mjs';
 
 import { ingressProfile, isolateReminders, mergeReminders } from './ingress.mjs';
-import { advanceRecurringTask, dateKey, retainRecentCompleted } from './public/model.mjs';
+import { advanceRecurringTask, dateKey, retainCompletedTasks, retainRecentCompleted } from './public/model.mjs';
 
 const ingress = process.env.HAUSHALT_INGRESS === '1';
 const options = ingress ? JSON.parse(await readFile('/data/options.json', 'utf8')) : {};
@@ -28,11 +28,10 @@ if (existing && attachmentReferences(existing.data).some(file => typeof file.con
   store.write(existing.revision, { ...existing.data, calendar: migrate('calendar'), tasks: migrate('tasks') });
 }
 const initialState = store.read();
-const taskListOf = task => task.listId;
 if (initialState) {
   const data = normalizeHousehold(initialState.data);
   const shopping = retainRecentCompleted(data.shopping);
-  const tasks = retainRecentCompleted(data.tasks, data.tasks, taskListOf);
+  const tasks = retainCompletedTasks(data.tasks, data.taskLists);
   if (shopping.length < data.shopping.length || tasks.length < data.tasks.length) {
     store.write(initialState.revision, { ...data, shopping, tasks });
   }
@@ -92,7 +91,8 @@ function validEntry(entry, kind, existing) {
   if (!entry || typeof entry.id !== 'string' || entry.id.length > 100 || !entry.id
       || typeof entry.title !== 'string' || !entry.title.trim() || entry.title.length > 160
       || (entry.done !== undefined && typeof entry.done !== 'boolean') || entry.category !== undefined) return false;
-  if (kind === 'shopping' || kind === 'taskLists') return true;
+  if (kind === 'shopping') return true;
+  if (kind === 'taskLists') return entry.type === undefined || ['tasks', 'checklist'].includes(entry.type);
   if (kind === 'dishes') return typeof entry.notes === 'string' && entry.notes.length <= 6000
     && (entry.attachments === undefined || validAttachments(entry.attachments));
   if ((kind === 'calendar' || kind === 'tasks')
@@ -224,7 +224,8 @@ async function serveState(request, response, profile) {
   const today = dateKey(new Date());
   const completed = new Set(previous?.tasks.filter(task => task.done).map(task => task.id));
   merged.shopping = retainRecentCompleted(merged.shopping, previous?.shopping);
-  merged.tasks = retainRecentCompleted(merged.tasks.map(task => completed.has(task.id) ? task : advanceRecurringTask(task, today)), previous?.tasks, taskListOf);
+  merged.tasks = retainCompletedTasks(merged.tasks.map(task => completed.has(task.id) ? task : advanceRecurringTask(task, today)),
+    merged.taskLists, previous?.tasks);
   const next = store.write(input.revision, merged);
   return json(response, next ? 200 : 409, responseState(next, profile));
 }

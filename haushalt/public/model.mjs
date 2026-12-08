@@ -66,7 +66,7 @@ export function moveOpenTask(tasks, listId, taskId, targetId, direction, visible
   return tasks.map(task => eligible(task) ? ordered[index++] : task);
 }
 
-export function retainRecentCompleted(items, previous = items, groupOf = () => '') {
+export function retainRecentCompleted(items, previous = items, groupOf = () => '', keepAll = new Set()) {
   const completed = new Map(items.filter(item => item.done).map(item => [item.id, item]));
   const ordered = [];
   for (const item of previous) {
@@ -79,12 +79,18 @@ export function retainRecentCompleted(items, previous = items, groupOf = () => '
   const counts = new Map();
   const recent = ordered.reverse().filter(item => {
     const group = groupOf(item);
+    if (keepAll.has(group)) return true;
     const count = counts.get(group) ?? 0;
     if (count === 5) return false;
     counts.set(group, count + 1);
     return true;
   });
   return [...items.filter(item => !item.done), ...recent.reverse()];
+}
+
+export function retainCompletedTasks(tasks, taskLists, previous = tasks) {
+  const checklists = new Set(taskLists.filter(list => list.type === 'checklist').map(list => list.id));
+  return retainRecentCompleted(tasks, previous, task => task.listId, checklists);
 }
 
 export function validCalendarEndTime(time, endTime) {
