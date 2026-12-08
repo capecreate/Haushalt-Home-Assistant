@@ -998,7 +998,8 @@ function listView(kind) {
     taskActions.append(button('Aufgabe hinzufügen', () => openEditor(kind), 'primary'), filter);
     panel.append(taskActions);
   }
-  if (shopping || open.length < 2) {
+  const firstOpenTask = shopping ? null : data.tasks.find(task => task.listId === activeList.id && !task.done);
+  if (shopping || !open.length || (open.length === 1 && open[0].id === firstOpenTask?.id)) {
     list(panel, kind, open, shopping ? 'Die Einkaufsliste ist leer.' : 'Keine offenen Aufgaben.');
   } else {
     open.forEach((item, index) => {
@@ -1007,19 +1008,32 @@ function listView(kind) {
       const handle = element('button', 'task-grip', '⋮⋮');
       handle.type = 'button';
       handle.setAttribute('aria-label', item.title + ' verschieben. Pfeil nach oben oder unten drücken oder ziehen.');
-      const moveTo = async targetIndex => {
-        if (targetIndex === index || !open[targetIndex]) return;
-        const ids = open.map(task => task.id);
-        const reorder = tasks => moveOpenTask(tasks, activeList.id, item.id, ids[targetIndex], Math.sign(targetIndex - index), ids);
+      const saveOrder = async reorder => {
         const next = reorder(data.tasks);
         if (!next || !await save('tasks', next, undefined, undefined, (_previous, _desired, latest) => reorder(latest))) return;
         if (view === 'tasks') {
           render();
-          [...document.querySelectorAll('.task-grip')].find(node => node.dataset.taskId === item.id)?.focus();
+          const moved = [...document.querySelectorAll('[data-task-reorder]')].find(node => node.dataset.taskReorder === item.id);
+          (moved ?? $('.task-filter'))?.focus();
         }
         announce('Reihenfolge gespeichert.');
       };
-      handle.dataset.taskId = item.id;
+      const moveTo = targetIndex => {
+        if (targetIndex === index || !open[targetIndex]) return;
+        const ids = open.map(task => task.id);
+        return saveOrder(tasks => moveOpenTask(tasks, activeList.id, item.id, ids[targetIndex], Math.sign(targetIndex - index), ids));
+      };
+      handle.dataset.taskReorder = item.id;
+      const controls = element('div', 'task-reorder-controls');
+      if (item.id !== firstOpenTask?.id) {
+        const top = button('⤒', () => saveOrder(tasks => {
+          const ids = tasks.filter(task => task.listId === activeList.id && !task.done).map(task => task.id);
+          return ids[0] === item.id ? tasks : moveOpenTask(tasks, activeList.id, item.id, ids[0], -1, ids);
+        }), 'task-move-top');
+        top.title = 'Ganz nach oben';
+        top.setAttribute('aria-label', item.title + ' ganz nach oben verschieben');
+        controls.append(top);
+      }
       const actions = element('div', 'toolbar task-move-actions');
       actions.hidden = true;
       handle.setAttribute('aria-expanded', 'false');
@@ -1062,7 +1076,8 @@ function listView(kind) {
         target?.classList.remove('task-drop-target');
         target = null;
       });
-      row.append(handle, actions);
+      if (open.length > 1) controls.append(handle);
+      row.append(controls, actions);
       panel.append(row);
     });
   }
