@@ -131,6 +131,7 @@ dialog .editor-option { border: 1px solid var(--line); border-radius: .75rem; ba
 .editor-option[open] summary::after { content: '−'; }
 .editor-option[open] { padding-bottom: .75rem; }
 .task-lists { min-width: 0; max-width: 100%; }
+.task-list-groups { width: 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: .55rem; }
 .task-list-group {
   display: grid;
   gap: .55rem;

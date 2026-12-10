@@ -1052,27 +1052,31 @@ function listView(kind) {
     panel.append(quick, button('Mehrere Artikel hinzufügen', () => openEditor('shopping')));
   } else {
     const toolbar = element('div', 'toolbar');
-    const picker = element('div', 'toolbar task-lists');
-    picker.setAttribute('role', 'group');
-    picker.setAttribute('aria-label', 'Aufgabenlisten');
-    for (const list of data.taskLists) {
-      const current = list.id === activeList.id;
-      const count = data.tasks.filter(task => task.listId === list.id && !task.done).length;
-      const option = button(list.title + (list.type === 'checklist' ? ' · Checkliste' : '') + ' (' + count + ')', () => {
-        selectedList = list.id;
-        taskQuery = '';
-        render();
-        $('.task-lists [aria-pressed=true]').focus();
-      }, 'task-list-option');
-      option.setAttribute('aria-label', list.title + ', ' + (list.type === 'checklist' ? 'Checkliste' : 'Aufgabenliste') + ', ' + count + ' offen');
-      option.setAttribute('aria-pressed', String(current));
-      picker.append(option);
+    const listGroups = element('div', 'task-list-groups');
+    for (const [type, title, empty] of [
+      ['tasks', 'Aufgabenlisten', 'Noch keine Aufgabenlisten.'],
+      ['checklist', 'Checklisten', 'Noch keine Checklisten.'],
+    ]) {
+      const group = element('section', 'task-list-group');
+      const heading = element('h3', '', title);
+      heading.id = 'task-list-heading-' + type;
+      group.setAttribute('aria-labelledby', heading.id);
+      const picker = element('div', 'toolbar task-lists');
+      for (const list of data.taskLists.filter(list => (list.type ?? 'tasks') === type)) {
+        const count = data.tasks.filter(task => task.listId === list.id && !task.done).length;
+        const option = button(list.title + ' (' + count + ')', () => {
+          selectedList = list.id;
+          taskQuery = '';
+          render();
+          $('.task-lists [aria-pressed=true]')?.focus();
+        }, 'task-list-option');
+        option.setAttribute('aria-label', list.title + ', ' + count + ' offen');
+        option.setAttribute('aria-pressed', String(list.id === activeList.id));
+        picker.append(option);
+      }
+      group.append(heading, picker.childElementCount ? picker : element('p', 'empty', empty));
+      listGroups.append(group);
     }
-    const listGroup = element('section', 'task-list-group');
-    const listHeading = element('h3', '', 'Vorhandene Aufgabenlisten');
-    listHeading.id = 'task-list-heading';
-    listGroup.setAttribute('aria-labelledby', listHeading.id);
-    listGroup.append(listHeading, picker);
     toolbar.append(button('Neue Liste', () => openEditor('taskLists')), button('Liste bearbeiten', () => openEditor('taskLists', activeList)));
     if (activeList.type === 'checklist') {
       toolbar.append(button('Checkliste kopieren', () => duplicateChecklist(activeList)));
@@ -1086,8 +1090,7 @@ function listView(kind) {
         }));
       }
     }
-    listGroup.append(toolbar);
-    panel.append(listGroup);
+    panel.append(listGroups, toolbar);
     const taskActions = element('div', 'toolbar');
     const filter = button('Meine Aufgaben', () => { taskFilter = !taskFilter; render(); $('.task-filter').focus(); }, 'task-filter');
     filter.setAttribute('aria-pressed', String(taskFilter));
