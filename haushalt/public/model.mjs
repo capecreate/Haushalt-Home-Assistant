@@ -130,6 +130,15 @@ export function monthlyCostCents(cost) {
   return cost.amountCents * paymentsPerYear[cost.frequency] / 12;
 }
 
+export function searchKey(value) {
+  return value.trim().toLocaleLowerCase('de-AT').normalize('NFD').replace(/\p{M}/gu, '');
+}
+
+export function copyChecklistTasks(tasks, sourceId, targetId, newId) {
+  return tasks.filter(task => task.listId === sourceId).map(({ reminders, ...task }) =>
+    ({ ...task, id: newId(), listId: targetId, done: false }));
+}
+
 export function euroCents(value) {
   const match = /^(\d{1,7})(?:[,.](\d{1,2}))?$/.exec(value.trim());
   if (!match) return null;

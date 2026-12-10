@@ -101,6 +101,7 @@ function validEntry(entry, kind, existing) {
   if (!people.includes(entry.person)) return false;
   if (kind === 'costs') return Number.isSafeInteger(entry.amountCents)
     && entry.amountCents > 0 && entry.amountCents <= 999999999
+    && (entry.costCategory === undefined || (typeof entry.costCategory === 'string' && entry.costCategory.length <= 60))
     && Object.hasOwn(paymentsPerYear, entry.frequency)
     && (entry.contribution === undefined || (entry.contribution === true && entry.person !== 'shared' && entry.frequency === 'monthly'));
   if (kind === 'calendar') {

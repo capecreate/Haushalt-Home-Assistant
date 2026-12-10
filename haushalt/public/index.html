@@ -32,7 +32,7 @@
   <div class="notice" hidden><span role="status" id="status"></span><button hidden id="undo">Rückgängig</button></div>
   <dialog id="editor" aria-labelledby="editor-heading">
     <form id="edit-form">
-      <h2 id="editor-heading"></h2>
+      <h2 id="editor-heading" tabindex="-1" autofocus></h2>
       <label id="series-scope-field" hidden>Änderung gilt für <select name="seriesScope">
         <option value="single">Nur diesen Termin</option><option value="following">Diesen und folgende</option><option value="series">Ganze Serie</option>
       </select></label>
@@ -52,6 +52,8 @@
       </select></label>
       <p class="time" id="list-type-help" hidden>Aufgabenlisten behalten die letzten fünf abgehakten Einträge. Checklisten behalten alle.</p>
       <label id="amount-field">Betrag je Zahlung (€) <input name="amount" inputmode="decimal" maxlength="10" placeholder="z. B. 19,90"></label>
+      <label id="cost-category-field" hidden>Kategorie <input name="costCategory" list="cost-categories" maxlength="60"></label>
+      <datalist id="cost-categories"></datalist>
       <label id="frequency-field">Zahlungsrhythmus <select name="frequency"><option value="monthly">Monatlich</option><option value="quarterly">Vierteljährlich</option><option value="annual">Jährlich</option></select></label>
       <label id="notes-field"><span id="notes-label">Notizen und Zubereitung</span> <textarea name="notes" rows="4" maxlength="6000"></textarea></label>
       <section id="attachments-field" hidden aria-label="Anhänge">

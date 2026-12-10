@@ -1,5 +1,6 @@
 import { publicDatesOn } from './public-dates.mjs';
 import { moveOpenTask, calendarTasksOn } from './model.mjs';
+import { copyChecklistTasks, searchKey } from './model.mjs';
 import { birthdayAge, birthdayDate } from './model.mjs';
 import { dateKey, shiftDay, occursOn, calendarEntriesOn, validCalendarEndTime, setReminder, normalizeHousehold, euroCents, fixedCostTotals, monthlyCostCents, batchTitles, maxAttachmentBytes, maxAttachments, validAttachments, mergeIndependentEntries, changeSeriesOccurrence, changeSeriesFrom, changedEditorFields } from './model.mjs';
 
@@ -32,6 +33,9 @@ let view = 'today';
 let selected = today;
 let taskFilter = false;
 let costFilter = 'total';
+let costQuery = '';
+let costCategoryFilter = '';
+let taskQuery = '';
 const frequencyLabels = { monthly: 'monatlich', quarterly: 'vierteljährlich', annual: 'jährlich' };
 const currency = new Intl.NumberFormat('de-AT', { style: 'currency', currency: 'EUR' });
 const euros = cents => currency.format(cents / 100);
@@ -364,6 +368,13 @@ function openEditor(kind, item, occurrenceDay, birthday = Boolean(item?.birthday
   $('#list-type-help').hidden = !isList;
   form.elements.listType.value = item?.type ?? 'tasks';
   $('#amount-field').hidden = !isCost;
+  $('#cost-category-field').hidden = !isCost || Boolean(contributionPerson);
+  form.elements.costCategory.value = item?.costCategory ?? '';
+  if (isCost) {
+    const categories = new Set(['Versicherungen', 'Sparen', 'Wohnen', 'Energie', 'Mobilität', 'Abos',
+      ...data.costs.map(cost => cost.costCategory).filter(Boolean)]);
+    $('#cost-categories').replaceChildren(...Array.from(categories, value => new Option(value)));
+  }
   $('#frequency-field').hidden = !isCost || Boolean(contributionPerson);
   form.elements.amount.required = isCost;
   form.elements.amount.value = isCost && item ? (item.amountCents / 100).toFixed(2).replace('.', ',') : '';
@@ -403,7 +414,9 @@ function openEditor(kind, item, occurrenceDay, birthday = Boolean(item?.birthday
   form.elements.seriesScope.value = occurrenceDay ? 'single' : 'series';
   updateSeriesScope();
   editor.showModal();
-  (contributionPerson ? form.elements.amount : batch ? form.elements.batchTitles : form.elements.title).focus();
+  const focus = item && (isEvent || isTask) ? $('#editor-heading')
+    : contributionPerson ? form.elements.amount : batch ? form.elements.batchTitles : form.elements.title;
+  focus.focus({ preventScroll: true });
 }
 
 function showConflict(original, pending, latest) {
@@ -416,7 +429,7 @@ function showConflict(original, pending, latest) {
   }
   const names = { title: 'Titel', date: 'Datum', birthYear: 'Geburtsjahr', time: 'Von', endTime: 'Bis', person: 'Person', notes: 'Notizen',
     repeat: 'Wiederholung', until: 'Serienende', reminders: 'Erinnerung', attachments: 'Anhänge',
-    listId: 'Aufgabenliste', amountCents: 'Betrag', frequency: 'Zahlungsrhythmus', excludedDates: 'Ausnahmen' };
+    listId: 'Aufgabenliste', amountCents: 'Betrag', frequency: 'Zahlungsrhythmus', costCategory: 'Kategorie', excludedDates: 'Ausnahmen' };
   const display = (field, entry) => {
     const value = entry[field];
     if (field === 'attachments') return value?.map(file => file.name).join(', ') || '–';
@@ -571,6 +584,7 @@ form.addEventListener('submit', async event => {
       return;
     }
     Object.assign(entry, { amountCents, frequency: values.frequency, person: values.person });
+    if (!draft.contributionPerson) entry.costCategory = values.costCategory.trim();
     if (draft.contributionPerson) Object.assign(entry, { contribution: true, frequency: 'monthly', person: draft.contributionPerson });
   }
   if (!draft.birthday && (kind === 'dishes' || kind === 'calendar' || kind === 'tasks')) entry.notes = values.notes.trim();
@@ -978,12 +992,45 @@ function todayView() {
   return wrapper;
 }
 
+async function duplicateChecklist(source) {
+  if (saving) return;
+  saving = true;
+  const suffix = ' (Kopie)';
+  const copy = { ...source, id: newId(), title: source.title.slice(0, 160 - suffix.length) + suffix };
+  const buildCopy = state => ({
+    ...state,
+    taskLists: [...state.taskLists, copy],
+    tasks: [...state.tasks, ...copyChecklistTasks(state.tasks, source.id, copy.id, newId)],
+  });
+  try {
+    let saved = await writeState(buildCopy(data));
+    if (!saved) {
+      const latest = await readState();
+      if (latest?.data.taskLists.some(list => list.id === source.id && list.type === 'checklist')) {
+        saved = await writeState(buildCopy(latest.data), latest.revision);
+      }
+    }
+    if (!saved) throw new Error('Checklist copy conflicted');
+    selectedList = copy.id;
+    taskFilter = false;
+    render();
+    $('.task-lists [aria-pressed=true]')?.focus();
+    announce('Checkliste kopiert. Alle Punkte sind offen.');
+  } catch {
+    announce('Die Checkliste konnte nicht kopiert werden. Bitte versuche es erneut.');
+  } finally {
+    saving = false;
+  }
+}
+
 function listView(kind) {
   const shopping = kind === 'shopping';
   const activeList = data.taskLists.find(list => list.id === selectedList) ?? data.taskLists[0];
   const entries = data[kind].filter(item => shopping || (item.listId === activeList.id && (!taskFilter || item.person === $('#profile').value)));
   const open = entries.filter(item => !item.done);
   const panel = card(shopping ? 'Einkaufsliste' : activeList.title);
+  let taskSearch;
+  let noMatches;
   if (shopping) {
     const quick = element('form', 'quick');
     const label = element('label', '', 'Neuer Artikel');
@@ -1013,6 +1060,7 @@ function listView(kind) {
       const count = data.tasks.filter(task => task.listId === list.id && !task.done).length;
       const option = button(list.title + (list.type === 'checklist' ? ' · Checkliste' : '') + ' (' + count + ')', () => {
         selectedList = list.id;
+        taskQuery = '';
         render();
         $('.task-lists [aria-pressed=true]').focus();
       }, 'task-list-option');
@@ -1026,6 +1074,18 @@ function listView(kind) {
     listGroup.setAttribute('aria-labelledby', listHeading.id);
     listGroup.append(listHeading, picker);
     toolbar.append(button('Neue Liste', () => openEditor('taskLists')), button('Liste bearbeiten', () => openEditor('taskLists', activeList)));
+    if (activeList.type === 'checklist') {
+      toolbar.append(button('Checkliste kopieren', () => duplicateChecklist(activeList)));
+      if (data.tasks.some(task => task.listId === activeList.id && task.done)) {
+        toolbar.append(button('Alle Punkte wieder öffnen', async () => {
+          const reopened = data.tasks.map(task => task.listId === activeList.id && task.done ? { ...task, done: false } : task);
+          if (!await save('tasks', reopened)) return;
+          render();
+          $('.task-lists [aria-pressed=true]')?.focus();
+          announce('Alle Punkte sind wieder offen.');
+        }));
+      }
+    }
     listGroup.append(toolbar);
     panel.append(listGroup);
     const taskActions = element('div', 'toolbar');
@@ -1033,6 +1093,16 @@ function listView(kind) {
     filter.setAttribute('aria-pressed', String(taskFilter));
     taskActions.append(button('Aufgabe hinzufügen', () => openEditor(kind), 'primary'), filter);
     panel.append(taskActions);
+    if (entries.length) {
+      const label = element('label', 'list-search', 'In dieser Liste suchen');
+      taskSearch = element('input');
+      taskSearch.type = 'search';
+      taskSearch.value = taskQuery;
+      label.append(taskSearch);
+      noMatches = element('p', 'empty', 'Keine passenden Einträge.');
+      noMatches.setAttribute('role', 'status');
+      panel.append(label, noMatches);
+    }
   }
   const firstOpenTask = shopping ? null : data.tasks.find(task => task.listId === activeList.id && !task.done);
   if (shopping || !open.length || (open.length === 1 && open[0].id === firstOpenTask?.id)) {
@@ -1118,11 +1188,41 @@ function listView(kind) {
     });
   }
   const completed = entries.filter(item => item.done);
+  let completedGroup;
   if (completed.length) {
     const group = element('details');
+    completedGroup = group;
     group.append(element('summary', '', (shopping ? 'Zuletzt abgehakt' : 'Erledigt') + ' (' + completed.length + ')'));
     list(group, kind, completed.reverse(), '');
     panel.append(group);
+  }
+  if (taskSearch) {
+    const searchText = new Map(entries.map(task => [task.id, searchKey(task.title + ' ' + (task.notes ?? ''))]));
+    const rows = [...panel.querySelectorAll('.task-row')];
+    const originalEmpty = [...panel.children].find(node => node.classList.contains('empty') && node !== noMatches);
+    function updateTaskSearch() {
+      const query = searchKey(taskQuery);
+      let found = false;
+      for (const row of rows) {
+        row.hidden = !searchText.get(row.querySelector('[data-item-id]').dataset.itemId).includes(query);
+        found ||= !row.hidden;
+        const controls = row.querySelector('.task-reorder-controls');
+        if (controls) controls.hidden = Boolean(query);
+        if (query) {
+          const actions = row.querySelector('.task-move-actions');
+          if (actions) actions.hidden = true;
+          row.querySelector('.task-grip')?.setAttribute('aria-expanded', 'false');
+        }
+      }
+      if (completedGroup) {
+        completedGroup.hidden = Boolean(query) && !completedGroup.querySelector('.task-row:not([hidden])');
+        completedGroup.open = Boolean(query) && !completedGroup.hidden;
+      }
+      if (originalEmpty) originalEmpty.hidden = Boolean(query);
+      noMatches.hidden = !query || found;
+    }
+    taskSearch.addEventListener('input', () => { taskQuery = taskSearch.value; updateTaskSearch(); });
+    updateTaskSearch();
   }
   return panel;
 }
@@ -1148,7 +1248,7 @@ function dishesView() {
   const toolbar = element('div', 'cookbook-toolbar');
   toolbar.append(search, add);
   panel.append(toolbar, emptyResults, register);
-  const key = value => value.trim().toLocaleLowerCase('de-AT').normalize('NFD').replace(/\p{M}/gu, '');
+  const key = searchKey;
   const dishes = [...data.dishes].sort((a, b) => key(a.title).localeCompare(key(b.title), 'de-AT'));
   function updateRegister() {
     register.replaceChildren();
@@ -1227,6 +1327,7 @@ function costsView() {
   for (const key of ['total', 'andi', 'elli', 'shared']) {
     const tile = button('', () => {
       costFilter = key;
+      costCategoryFilter = '';
       render();
       $('#cost-' + key).focus();
     }, 'cost-tile');
@@ -1270,17 +1371,77 @@ function costsView() {
   panel.append(element('h3', '', costFilter === 'shared' ? 'Ausgaben vom Haushaltskonto' : costFilter === 'total' ? 'Zahlungen von euch beiden' : costLabel(costFilter)),
     button(costFilter === 'shared' ? 'Ausgabe hinzufügen' : 'Fixkosten hinzufügen', () => openEditor('costs'), 'primary'));
   const entries = data.costs.filter(cost => costFilter === 'total' ? cost.person !== 'shared' : cost.person === costFilter && (!personal || !cost.contribution));
-  if (!entries.length) panel.append(element('p', 'empty', 'Keine Fixkosten in dieser Auswahl.'));
-  for (const cost of entries) {
-    const row = element('div', 'row');
-    const edit = button(cost.title, () => openEditor('costs', cost), 'item-title');
-    edit.setAttribute('aria-label', cost.title + ' bearbeiten');
-    const amount = element('div', 'cost-amount');
-    amount.append(element('strong', '', euros(cost.amountCents) + ' ' + frequencyLabels[cost.frequency]));
-    if (cost.frequency !== 'monthly') amount.append(element('span', 'time', euros(monthlyCostCents(cost)) + ' pro Monat (Ø)'));
-    row.append(edit, element('span', 'badge ' + cost.person, costLabel(cost.person)), amount);
-    panel.append(row);
+  if (!entries.length) {
+    panel.append(element('p', 'empty', 'Keine Fixkosten in dieser Auswahl.'));
+    return panel;
   }
+  const groups = new Map();
+  for (const cost of entries) {
+    const category = cost.contribution ? 'Einzahlungen' : cost.costCategory?.trim() || 'Ohne Kategorie';
+    const key = cost.contribution ? 'contribution' : 'category:' + category.toLocaleLowerCase('de-AT');
+    if (!groups.has(key)) groups.set(key, { title: category, costs: [] });
+    groups.get(key).costs.push(cost);
+  }
+  const filters = element('div', 'toolbar cost-filters');
+  const searchLabel = element('label', 'list-search', 'Fixkosten suchen');
+  const search = element('input');
+  search.type = 'search';
+  search.value = costQuery;
+  searchLabel.append(search);
+  const categoryLabel = element('label', 'list-search', 'Kategorie');
+  const categorySelect = element('select');
+  categorySelect.append(new Option('Alle Kategorien', ''));
+  categoryLabel.append(categorySelect);
+  filters.append(searchLabel, categoryLabel);
+  const emptyResults = element('p', 'empty', 'Keine passenden Fixkosten.');
+  emptyResults.setAttribute('role', 'status');
+  panel.append(filters, emptyResults);
+  const searchable = [];
+  for (const [key, { title, costs }] of [...groups.entries()].sort((a, b) => a[1].title.localeCompare(b[1].title, 'de-AT'))) {
+    categorySelect.append(new Option(title, key));
+    const group = element('section', 'cost-category');
+    const heading = element('h4', '', title);
+    const subtotal = element('span', 'time');
+    heading.append(subtotal);
+    group.append(heading);
+    const rows = [];
+    for (const cost of costs) {
+      const row = element('div', 'row');
+      const edit = button(cost.title, () => openEditor('costs', cost), 'item-title');
+      edit.setAttribute('aria-label', cost.title + ' bearbeiten');
+      const amount = element('div', 'cost-amount');
+      amount.append(element('strong', '', euros(cost.amountCents) + ' ' + frequencyLabels[cost.frequency]));
+      if (cost.frequency !== 'monthly') amount.append(element('span', 'time', euros(monthlyCostCents(cost)) + ' pro Monat (Ø)'));
+      row.append(edit, element('span', 'badge ' + cost.person, costLabel(cost.person)), amount);
+      group.append(row);
+      rows.push({ row, text: searchKey(cost.title + ' ' + title), monthly: monthlyCostCents(cost) });
+    }
+    panel.append(group);
+    searchable.push({ key, group, subtotal, rows });
+  }
+  if (!groups.has(costCategoryFilter)) costCategoryFilter = '';
+  categorySelect.value = costCategoryFilter;
+  function updateCostsSearch() {
+    const query = searchKey(costQuery);
+    for (const { key, group, subtotal, rows } of searchable) {
+      const selected = !costCategoryFilter || key === costCategoryFilter;
+      let total = 0;
+      let hasMatches = false;
+      for (const { row, text, monthly } of rows) {
+        row.hidden = !selected || !text.includes(query);
+        if (!row.hidden) {
+          hasMatches = true;
+          total += monthly;
+        }
+      }
+      group.hidden = !hasMatches;
+      subtotal.textContent = euros(total) + ' pro Monat (Ø)';
+    }
+    emptyResults.hidden = searchable.some(({ group }) => !group.hidden);
+  }
+  search.addEventListener('input', () => { costQuery = search.value; updateCostsSearch(); });
+  categorySelect.addEventListener('change', () => { costCategoryFilter = categorySelect.value; updateCostsSearch(); });
+  updateCostsSearch();
   return panel;
 }
 
