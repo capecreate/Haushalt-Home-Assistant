@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { mkdir, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -195,30 +195,27 @@ async function serveAttachment(request, response, profile, id) {
   return json(response, 201, { id: store.addAttachment(Buffer.concat(chunks, size)) });
 }
 
-async function serveState(request, response, profile) {
+async function serveState(request, response, profile, reject) {
   if (request.method === 'GET') {
     const current = store.read();
     return json(response, 200, responseState(current, profile));
   }
-  if (request.method !== 'PUT') return json(response, 405, null);
-  if (!canWrite(request, profile) || request.headers['content-type'] !== 'application/json') {
-    return json(response, 403, null);
-  }
+  if (request.method !== 'PUT') return reject(405, 'method_not_allowed');
+  if (!canWrite(request, profile)) return reject(403, 'write_authorization_rejected');
+  if (request.headers['content-type'] !== 'application/json') return reject(403, 'unexpected_content_type');
   let raw = '';
   request.setEncoding('utf8');
   for await (const chunk of request) {
     raw += chunk;
     if (raw.length > 24_000_000) {
-      json(response, 413, null);
-      return;
+      return reject(413, 'request_too_large');
     }
   }
   let input;
-  try { input = JSON.parse(raw); } catch { return json(response, 400, null); }
+  try { input = JSON.parse(raw); } catch { return reject(400, 'invalid_json'); }
   const current = store.read();
-  if (!Number.isSafeInteger(input?.revision) || input.revision < 0 || !validData(input.data, current?.data)) {
-    return json(response, 400, null);
-  }
+  if (!Number.isSafeInteger(input?.revision) || input.revision < 0) return reject(400, 'invalid_revision');
+  if (!validData(input.data, current?.data)) return reject(400, 'invalid_household_data');
   const data = normalizeHousehold(Object.fromEntries(kinds.map(kind => [kind, input.data[kind]])));
   const previous = current && normalizeHousehold(current.data);
   const merged = profile ? mergeReminders(data, current.data, profile) : data;
@@ -231,16 +228,45 @@ async function serveState(request, response, profile) {
   return json(response, next ? 200 : 409, responseState(next, profile));
 }
 
+const requestAreas = new Map([
+  ['/api/state', 'state'],
+  ['/api/calendar-preferences', 'calendar-preferences'],
+  ['/api/school-holidays', 'school-holidays'],
+  ['/api/push-test', 'push-test'],
+]);
+
 createServer(async (request, response) => {
+  const path = request.url.split('?')[0];
+  const area = requestAreas.get(path) ?? (path.startsWith('/api/attachments') ? 'attachments' : path.startsWith('/api/') ? 'api' : 'assets');
+  const method = ['GET', 'POST', 'PUT'].includes(request.method) ? request.method : 'other';
+  const requestId = randomUUID();
+  const started = performance.now();
+  let reason;
+  const reject = (status, code) => {
+    reason = code;
+    return json(response, status, null);
+  };
+  response.setHeader('X-Haushalt-Request-ID', requestId);
+  const logFailure = status => {
+    const level = typeof status === 'number' && status >= 500 ? 'error' : 'warn';
+    console[level](JSON.stringify({ time: new Date().toISOString(), level, event: 'request_failed', requestId, area, method, status,
+      reason, durationMs: Math.round(performance.now() - started) }));
+  };
+  response.once('finish', () => {
+    if (response.statusCode >= 400 && response.statusCode !== 409) logFailure(response.statusCode);
+  });
+  response.once('close', () => {
+    if (!response.writableFinished) logFailure('disconnected');
+  });
   const profile = ingress ? ingressProfile(request.socket.remoteAddress, request.headers['x-remote-user-id'], options) : null;
   if (ingress ? !profile : request.headers.host !== new URL(origin).host) {
+    reason = 'request_access_denied';
     response.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Für dieses Konto ist Haushalt nicht freigegeben.');
     return;
   }
-  const path = request.url.split('?')[0];
   try {
     if (path === '/api/state') {
-      await serveState(request, response, profile);
+      await serveState(request, response, profile, reject);
       return;
     }
     if (path === '/api/calendar-preferences') {
@@ -293,6 +319,7 @@ createServer(async (request, response) => {
       'X-Content-Type-Options': 'nosniff',
     }).end(body);
   } catch {
+    reason = 'server_error';
     if (!response.headersSent) response.writeHead(500).end();
     else response.destroy();
   }

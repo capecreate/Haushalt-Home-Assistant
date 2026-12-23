@@ -193,14 +193,28 @@ function hideNotice() {
 $('#undo').addEventListener('click', () => undoAction?.());
 
 async function writeState(next, expectedRevision = revision) {
-  const response = await fetch('api/state', {
+  const body = JSON.stringify({ revision: expectedRevision, data: next });
+  const send = () => fetch('api/state', {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json', ...(csrfToken && { 'X-Haushalt-CSRF': csrfToken }) },
-    body: JSON.stringify({ revision: expectedRevision, data: next }),
+    body,
   });
+  let response = await send();
+  if (response.status === 403 && csrfToken) {
+    const current = await readState();
+    if (current?.profile === $('#profile').value && current.csrfToken && current.csrfToken !== csrfToken) {
+      csrfToken = current.csrfToken;
+      // The usual revision check still applies to the original draft.
+      response = await send();
+    }
+  }
   if (response.status === 409) return false;
-  if (response.status === 413) throw new RangeError('Storage request too large');
-  if (!response.ok) throw new Error('Save failed');
+  if (!response.ok) {
+    const error = response.status === 413 ? new RangeError('Storage request too large') : new Error('Save failed');
+    error.status = response.status;
+    error.requestId = response.headers.get('X-Haushalt-Request-ID');
+    throw error;
+  }
   const current = await response.json();
   ({ revision, data } = current);
   if (current.profile) lastPush = current.lastPush;
@@ -233,7 +247,12 @@ async function save(kind, entries, draft, retry, rebase = mergeIndependentEntrie
     announce('Eintrag wurde gleichzeitig geändert. Deine Eingaben sind noch da.');
     return false;
   } catch (error) {
-    announce(error instanceof RangeError ? 'Der gemeinsame Datenbestand ist zu groß zum Speichern.' : 'Speichern fehlgeschlagen. Bitte versuche es erneut.');
+    const reference = error.requestId ? ' Fehler-ID: ' + error.requestId : '';
+    console.warn('Haushalt save failed', { section: kind, status: error.status, requestId: error.requestId });
+    const message = error instanceof RangeError ? 'Der gemeinsame Datenbestand ist zu groß zum Speichern.'
+      : error.status === 403 ? 'Speichern abgelehnt. Öffne Haushalt erneut und versuche es noch einmal.'
+      : 'Speichern fehlgeschlagen. Bitte versuche es erneut.';
+    announce(message + reference);
     return false;
   } finally {
     saving = false;

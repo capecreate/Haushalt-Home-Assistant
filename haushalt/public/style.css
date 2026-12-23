@@ -58,6 +58,7 @@ details { width: 100%; }
 summary { cursor: pointer; padding: .65rem 0; }
 .notice { position: fixed; z-index: 2; bottom: 4.4rem; right: 1rem; max-width: calc(100% - 2rem); background: #193e31; color: white; padding: .65rem .85rem; border-radius: .75rem; }
 .notice button { color: #202c27; margin-left: .5rem; }
+.notice #status, #edit-error { overflow-wrap: anywhere; }
 dialog { width: min(30rem, calc(100% - 2rem)); max-height: 90dvh; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: inherit; padding: 1.2rem; }
 dialog::backdrop { background: #132d25a0; }
 dialog form { display: grid; gap: .7rem; }

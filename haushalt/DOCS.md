@@ -11,3 +11,6 @@ In the app configuration, set `andi_push_webhook_url` and/or `elli_push_webhook_
 Log in with each configured account and select **Heute → Handy-Push → Test-Push an mein iPhone**. Confirm reception on that iPhone. The app shows the last recorded attempt for the current account. A successful response only indicates acceptance by Home Assistant.
 
 Set personal reminders in tasks and calendar events. All-day event offsets count back from 09:00 Vienna time. An overdue reminder can be sent up to 10 minutes late. A delivery attempt is recorded before sending, so a failed or uncertain attempt is not retried.
+## Diagnosing failed requests
+
+The app log records failed server requests with a UTC timestamp, request ID, operation area, HTTP method and status, elapsed time, and a reason code for common save failures. Match the error ID shown in the app to the request ID in the log. A connection failure before the request reaches the server may only appear in the browser console.
