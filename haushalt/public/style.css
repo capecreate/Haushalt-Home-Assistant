@@ -187,6 +187,8 @@ dialog .editor-option { border: 1px solid var(--line); border-radius: .75rem; ba
 .shopping-toggle span { min-width: 0; }
 .row:has(.shopping-toggle) { flex-wrap: nowrap; }
 .row:has(.shopping-toggle) .item-title { flex: 0 0 auto; font-size: .86rem; padding-inline: .5rem; }
+.row[data-sort-index]:has(.shopping-toggle) { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: .3rem; }
+.row[data-sort-index]:has(.shopping-toggle) .task-move-actions { grid-column: 1 / -1; }
 .shopping-toggle:has(input:checked) span { text-decoration: line-through; color: var(--muted); }
 
 .event-chip {

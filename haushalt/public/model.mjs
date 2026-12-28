@@ -55,7 +55,7 @@ export function calendarTasksOn(tasks, day, visible) {
 
 export function moveOpenTask(tasks, listId, taskId, targetId, direction, visibleIds) {
   const visible = new Set(visibleIds);
-  const eligible = task => task.listId === listId && !task.done && visible.has(task.id);
+  const eligible = task => (listId === undefined || task.listId === listId) && !task.done && visible.has(task.id);
   const ordered = tasks.filter(eligible);
   const from = ordered.findIndex(task => task.id === taskId);
   const to = ordered.findIndex(task => task.id === targetId);

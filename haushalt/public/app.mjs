@@ -1126,8 +1126,10 @@ function listView(kind) {
       panel.append(label, noMatches);
     }
   }
-  const firstOpenTask = shopping ? null : data.tasks.find(task => task.listId === activeList.id && !task.done);
-  if (shopping || !open.length || (open.length === 1 && open[0].id === firstOpenTask?.id)) {
+  const listId = shopping ? undefined : activeList.id;
+  const isOpenInList = item => !item.done && (shopping || item.listId === listId);
+  const firstOpenTask = data[kind].find(isOpenInList);
+  if (!open.length || (open.length === 1 && open[0].id === firstOpenTask?.id)) {
     list(panel, kind, open, shopping ? 'Die Einkaufsliste ist leer.' : 'Keine offenen Aufgaben.');
   } else {
     open.forEach((item, index) => {
@@ -1137,26 +1139,26 @@ function listView(kind) {
       handle.type = 'button';
       handle.setAttribute('aria-label', item.title + ' verschieben. Pfeil nach oben oder unten drücken oder ziehen.');
       const saveOrder = async reorder => {
-        const next = reorder(data.tasks);
-        if (!next || !await save('tasks', next, undefined, undefined, (_previous, _desired, latest) => reorder(latest))) return;
-        if (view === 'tasks') {
+        const next = reorder(data[kind]);
+        if (!next || !await save(kind, next, undefined, undefined, (_previous, _desired, latest) => reorder(latest))) return;
+        if (view === kind) {
           render();
           const moved = [...document.querySelectorAll('[data-task-reorder]')].find(node => node.dataset.taskReorder === item.id);
-          (moved ?? $('.task-filter'))?.focus();
+          (moved ?? $(shopping ? '.quick input' : '.task-filter'))?.focus();
         }
         announce('Reihenfolge gespeichert.');
       };
       const moveTo = targetIndex => {
         if (targetIndex === index || !open[targetIndex]) return;
         const ids = open.map(task => task.id);
-        return saveOrder(tasks => moveOpenTask(tasks, activeList.id, item.id, ids[targetIndex], Math.sign(targetIndex - index), ids));
+        return saveOrder(items => moveOpenTask(items, listId, item.id, ids[targetIndex], Math.sign(targetIndex - index), ids));
       };
       handle.dataset.taskReorder = item.id;
       const controls = element('div', 'task-reorder-controls');
       if (item.id !== firstOpenTask?.id) {
-        const top = button('⤒', () => saveOrder(tasks => {
-          const ids = tasks.filter(task => task.listId === activeList.id && !task.done).map(task => task.id);
-          return ids[0] === item.id ? tasks : moveOpenTask(tasks, activeList.id, item.id, ids[0], -1, ids);
+        const top = button('⤒', () => saveOrder(items => {
+          const ids = items.filter(isOpenInList).map(entry => entry.id);
+          return ids[0] === item.id ? items : moveOpenTask(items, listId, item.id, ids[0], -1, ids);
         }), 'task-move-top');
         top.title = 'Ganz nach oben';
         top.setAttribute('aria-label', item.title + ' ganz nach oben verschieben');
